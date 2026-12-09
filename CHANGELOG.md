@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-09
+
+### Fixed
+
+- Statically link the Windows C runtime (`+crt-static`) so `vstretch.exe` runs on clean Windows installs and Windows Sandbox without requiring `VCRUNTIME140.dll` or the Visual C++ Redistributable, and verify the release binary's PE imports in CI
+
 ## [1.3.2] - 2026-11-27
 
 ### Fixed
@@ -94,7 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vstretch --auto` quiet toggle for hotkeys
 - Popular stretch presets and first-run config under `%APPDATA%\vstretch\config.toml`
 
-[Unreleased]: https://github.com/blocksdevpro/vstretch/compare/v1.3.2...develop
+[Unreleased]: https://github.com/blocksdevpro/vstretch/compare/v1.3.3...develop
+[1.3.3]: https://github.com/blocksdevpro/vstretch/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/blocksdevpro/vstretch/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/blocksdevpro/vstretch/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/blocksdevpro/vstretch/compare/v1.2.0...v1.3.0
