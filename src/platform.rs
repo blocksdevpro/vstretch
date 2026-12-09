@@ -20,7 +20,9 @@ use windows::{
                 WaitForSingleObject,
             },
         },
-        UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
+        UI::WindowsAndMessaging::{
+            IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MessageBoxW,
+        },
     },
     core::{Error as WinError, HRESULT, PCWSTR, w},
 };
@@ -173,6 +175,33 @@ pub fn show_error(message: &str) {
             MB_OK | MB_ICONERROR,
         )
     };
+}
+
+pub fn show_info(message: &str) {
+    let text: Vec<u16> = message.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: both strings are nul-terminated and stay alive while the dialog runs.
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            w!("Vstretch"),
+            MB_OK | MB_ICONINFORMATION,
+        )
+    };
+}
+
+pub fn confirm(message: &str) -> bool {
+    let text: Vec<u16> = message.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: both strings are nul-terminated and stay alive while the dialog runs.
+    let choice = unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            w!("Vstretch"),
+            MB_YESNO | MB_ICONQUESTION,
+        )
+    };
+    choice == IDYES
 }
 
 #[cfg(test)]

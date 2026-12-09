@@ -214,28 +214,40 @@ fn draw_home_menu(f: &mut Frame, app: &mut App, area: Rect) {
 
 fn draw_presets(f: &mut Frame, app: &mut App, area: Rect) {
     let default = (app.config.stretch.width, app.config.stretch.height);
+    let check_support = !app.available_modes.is_empty();
 
     let items: Vec<ListItem> = POPULAR_STRETCH
         .iter()
         .map(|p| {
             let is_default = default == (p.width, p.height);
+            let supported = !check_support
+                || app
+                    .available_modes
+                    .iter()
+                    .any(|m| m.width == p.width && m.height == p.height);
+            let res_style = if supported {
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::DarkGray)
+            };
             let mut spans = vec![
-                Span::styled(
-                    p.resolution_label(),
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                Span::styled(p.resolution_label(), res_style),
                 Span::styled(
                     format!("    {:5}", p.aspect),
                     Style::default().fg(Color::DarkGray),
                 ),
             ];
             // Reserve the tag column so the saved-preset star lines up on every row.
-            let (tag, tag_color) = match p.tag {
-                Some("popular") => ("popular", Color::Magenta),
-                Some("common") => ("common ", Color::Cyan),
-                _ => ("       ", Color::DarkGray),
+            let (tag, tag_color) = if !supported {
+                ("n/a    ", Color::DarkGray)
+            } else {
+                match p.tag {
+                    Some("popular") => ("popular", Color::Magenta),
+                    Some("common") => ("common ", Color::Cyan),
+                    _ => ("       ", Color::DarkGray),
+                }
             };
             spans.push(Span::styled(
                 format!("    {tag}"),

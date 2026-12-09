@@ -151,7 +151,12 @@ impl Config {
         if path.exists() {
             Self::load()
         } else {
-            let config = Self::default();
+            let available = crate::display::available_modes();
+            let panel = crate::display::panel_mode().ok();
+            let config = Self {
+                stretch: presets::best_default_stretch(&available, panel),
+                ..Self::default()
+            };
             config.save(&path)?;
             Ok(config)
         }

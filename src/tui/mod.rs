@@ -82,6 +82,7 @@ mod tests {
             preset_state: ListState::default(),
             native_state: ListState::default(),
             native_modes: Vec::new(),
+            available_modes: Vec::new(),
             config: Config::default(),
             display: DisplayState::default(),
             status: "Ready".into(),

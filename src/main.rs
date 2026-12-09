@@ -30,16 +30,20 @@ use display::DisplayState;
 #[command(name = "vstretch", version)]
 #[command(about = "Native ↔ stretch resolution switcher for FPS games")]
 #[command(
-    after_help = "Examples:\n  vstretch          Run in the system tray\n  vstretch --tui    Open the terminal interface\n  vstretch --auto   Toggle resolution (for hotkeys)"
+    after_help = "Examples:\n  vstretch             Run in the system tray\n  vstretch --tui       Open the terminal interface\n  vstretch --auto      Toggle resolution (for hotkeys)\n  vstretch --diagnose  Print non-destructive GPU & display diagnostics"
 )]
 struct Cli {
     /// Open the terminal interface instead of the system tray
-    #[arg(long, conflicts_with_all = ["auto", "check_update", "update"])]
+    #[arg(long, conflicts_with_all = ["auto", "check_update", "update", "diagnose"])]
     tui: bool,
 
     /// Toggle native ↔ stretch without opening the TUI (for hotkeys)
-    #[arg(short = 'a', long, conflicts_with_all = ["check_update", "update"])]
+    #[arg(short = 'a', long, conflicts_with_all = ["check_update", "update", "diagnose"])]
     auto: bool,
+
+    /// Print non-destructive GPU, display, and stretch preset diagnostics
+    #[arg(long, conflicts_with_all = ["check_update", "update"])]
+    diagnose: bool,
 
     /// Check GitHub for a newer stable release
     #[arg(long, conflicts_with = "update")]
@@ -75,6 +79,14 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    if cli.diagnose {
+        let config = Config::load().unwrap_or_default();
+        print!(
+            "{}",
+            display::diagnose(&config.stretch, config.native.as_ref())
+        );
+        return Ok(());
+    }
     if cli.check_update || cli.update {
         match update::check()? {
             Some(release) if cli.update => {

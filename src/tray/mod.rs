@@ -4,11 +4,13 @@
 //! - [`menu`]: the native menu and the commands it produces.
 //! - [`hotkey`]: global hotkey registration.
 //! - [`theme`]: following the Windows light/dark setting.
+//! - [`updater`]: background update checks and in-tray installation.
 
 mod app;
 mod hotkey;
 mod menu;
 mod theme;
+mod updater;
 
 use anyhow::{Context, Result, bail};
 use tray_icon::{Icon, TrayIconEvent, menu::MenuEvent};
@@ -93,13 +95,17 @@ pub fn run() -> Result<Option<std::path::PathBuf>> {
             return Ok(None);
         }
         if message.message == WM_TIMER && message.hwnd.is_invalid() && message.wParam.0 == timer.0 {
-            if executable.changed() {
+            if executable.changed() || app.updater.should_restart() {
                 // Restore first; the caller releases tray/hotkey ownership and
                 // finishes the recovery journal before starting the new image.
                 app.restore_on_exit()?;
                 return Ok(Some(executable.path));
             }
             app.tick();
+            if app.updater.should_restart() {
+                app.restore_on_exit()?;
+                return Ok(Some(executable.path));
+            }
         }
     }
     app.restore_on_exit()?;
@@ -319,7 +325,7 @@ mod tests {
         let hwnd = HWND(app.icon.window_handle());
         let root = HMENU(app.menu.root.hpopupmenu() as _);
         let items = app.menu.root.items();
-        anyhow::ensure!(items.len() == 12, "tray menu grouping changed");
+        anyhow::ensure!(items.len() == 13, "tray menu grouping changed");
         let header = items[0]
             .as_menuitem()
             .context("app version header is missing")?;
@@ -454,7 +460,24 @@ mod tests {
             "hotkey opt-in did not reach config and menu"
         );
 
-        let exit_id = unsafe { GetMenuItemID(root, 11) };
+        let check_update_id = unsafe { GetMenuItemID(root, 10) };
+        unsafe {
+            SendMessageW(
+                hwnd,
+                WM_COMMAND,
+                Some(WPARAM(check_update_id as usize)),
+                None,
+            )
+        };
+        let event = MenuEvent::receiver()
+            .try_recv()
+            .context("no native check-for-updates menu event")?;
+        anyhow::ensure!(
+            matches!(app.menu.command(event.id()), Some(Command::CheckUpdate)),
+            "check-for-updates menu event did not map to a command"
+        );
+
+        let exit_id = unsafe { GetMenuItemID(root, 12) };
         unsafe { SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(exit_id as usize)), None) };
         let event = MenuEvent::receiver()
             .try_recv()

@@ -72,6 +72,7 @@ pub(super) struct App {
     pub(super) preset_state: ListState,
     pub(super) native_state: ListState,
     pub(super) native_modes: Vec<Mode>,
+    pub(super) available_modes: Vec<Mode>,
     pub(super) config: Config,
     pub(super) display: DisplayState,
     pub(super) status: String,
@@ -107,6 +108,7 @@ impl App {
             preset_state,
             native_state,
             native_modes: Vec::new(),
+            available_modes: Vec::new(),
             config,
             display: DisplayState::default(),
             status: "Ready — pick an action".into(),
@@ -121,6 +123,7 @@ impl App {
 
     fn refresh_display(&mut self) {
         self.display = DisplayState::read(self.config.native.as_ref());
+        self.available_modes = display::available_modes();
     }
 
     fn set_ok(&mut self, msg: impl Into<String>) {

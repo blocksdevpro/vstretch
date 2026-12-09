@@ -66,7 +66,7 @@ vstretch
 
 Left-click or right-click the tray icon to open the menu:
 
-The header shows the installed app version and current display. Manual mode controls and stretch presets come first, followed by **Automatic switching**, **Settings**, and **Exit**. Windows aligns resolutions and shortcuts in the menu's right-hand column.
+The header shows the installed app version and current display. Manual mode controls and stretch presets come first, followed by **Automatic switching**, **Settings**, **Check for updates**, and **Exit**. Windows aligns resolutions and shortcuts in the menu's right-hand column.
 
 | Menu item | Action |
 | --- | --- |
@@ -78,6 +78,7 @@ The header shows the installed app version and current display. Manual mode cont
 | **Automatic switching → Restore desktop on Alt+Tab** | Opt in to restoring the desktop when the game loses focus and reapplying stretch when you return |
 | **Settings → Enable hotkey** | Enable or disable the global toggle hotkey |
 | **Settings → Start with Windows** | Enable or disable launch at sign-in for your Windows account |
+| **Check for updates** | Check GitHub for a newer release, or install an available update and restart the tray automatically |
 | **Exit** | Close the tray app; restore an automatic display change that it still owns |
 
 The Native and Stretch checkmarks reflect the current display. Preset checkmarks reflect your saved choice. Vstretch stays running as a background process while its tray icon is active; no main window needs to stay open. Opening it again with the same configuration keeps a single tray instance. Windows may place its icon in the tray overflow beside the clock.
@@ -123,7 +124,9 @@ The terminal interface includes mode switching and pickers for default stretch a
 
 ### Updates
 
-The terminal interface checks GitHub for a newer stable release in the background when you open it with `--tui`. An update banner appears when a new version is available. Press `u`, then `Enter` to download and install it, or `Esc` to keep using your current version. Quit and reopen Vstretch after installation.
+The system tray automatically checks GitHub for newer stable releases in the background on startup and every hour without interrupting active games. When a newer release is found, **Check for updates** changes to **Install update** with the new version number (and appears in the tray tooltip). Click it at any time—or click **Check for updates** manually—to confirm, download, verify SHA-256, replace `vstretch.exe`, and restart the tray automatically.
+
+The terminal interface also checks GitHub in the background when you open it with `--tui`. An update banner appears when a new version is available. Press `u`, then `Enter` to download and install it, or `Esc` to keep using your current version. Quit and reopen Vstretch after installation.
 
 Updates replace the executable in its current folder and preserve your display config. They refresh existing desktop and Start Menu shortcuts that point to that executable and notify Windows to reload their icons. Portable copies do not create shortcuts or take over another installation's startup entry. A running tray restores any desktop mode it owns, releases its icon and hotkey, and restarts with the updated executable after installation finishes. The TUI still needs to be closed and reopened. The download must match the release's SHA-256 digest before replacement. Offline checks show a retry message and keep the TUI usable. The hotkey command `--auto` skips update checks.
 
@@ -201,11 +204,22 @@ height = 1440
 refresh = 180
 ```
 
+## GPU compatibility (NVIDIA, AMD, Intel)
+
+Vstretch works on **NVIDIA**, **AMD Radeon**, and **Intel** (UHD, Iris Xe, Arc, and hybrid Optimus/APU laptops where the iGPU drives the internal panel) using standard Windows display APIs (GDI + CCD):
+
+- **First-run preset:** defaults to `1440×1080` when supported, or automatically picks the best supported stretched preset when your monitor's EDID does not include `1440×1080`
+- **Preset availability:** presets not currently reported by your GPU driver are marked `(n/a)` in the tray menu and dimmed as `n/a` in `--tui`
+- **Refresh rates & scaling:** adapts to per-resolution refresh caps and fractional refresh rates (e.g. `143.998 Hz` / `59.94 Hz`), retries without legacy GDI scaling flags when AMD/Intel drivers reject them, and enforces full-screen scaling through Windows CCD (`DISPLAYCONFIG_SCALING_STRETCHED`) without altering your saved Windows boot default
+- **AMD Radeon:** if you see black bars or want `1440×1080` on a monitor that does not list it, open **AMD Software: Adrenalin Edition → Gaming → Display**, enable **GPU Scaling**, set **Scaling Mode** to **Full Panel**, and optionally add a custom resolution
+- **Intel Graphics (Arc / Iris Xe / UHD / hybrid laptops):** pick any preset not marked `(n/a)`, or add a custom resolution (via Intel Graphics Software or CRU) and set display scaling to **Stretched**
+- **Diagnostics:** run `vstretch --diagnose` in a terminal to print a non-destructive report of your primary GPU adapter, active/EDID display modes, scaling state, and which stretch presets pass Windows `CDS_TEST`
+
 ## Notes
 
-- **Windows only** (Win32 display APIs)
+- **Windows only** (Win32 GDI + CCD display APIs)
 - Changes the **primary** display
-- Native res is detected from the panel (CCD) unless you set an override
+- Native res is detected from the panel (CCD + EDID preferred mode, including rotated panels and AMD/Intel Display Scaling) unless you set an override
 - Stretch requests full-screen scaling to fill the display
 - Set the same resolution in-game. If a game overrides desktop scaling, select full-screen scaling in the game or GPU control panel
 - Animated wallpaper apps must react to the desktop resolution change. Wallpaper Engine has been reported to show sizing artifacts, black lines, temporary pixelation, or frozen animation during Stretch; returning to Native fixes the reported problem. Repeated selections skip unchanged display settings, but a complete wallpaper fix is still under investigation.
