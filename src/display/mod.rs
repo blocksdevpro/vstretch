@@ -10,7 +10,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 pub(crate) use win32::apply_mode;
-pub use win32::{available_modes, current_mode, desktop_snapshot, panel_mode, saved_mode};
+pub use win32::{
+    available_modes, current_mode, desktop_snapshot, diagnose, panel_mode, saved_mode,
+};
 
 use crate::config::Profile;
 
@@ -34,6 +36,12 @@ impl Mode {
         self.width == other.width && self.height == other.height
     }
 
+    /// True when dimensions match and refresh is equal or within ±1 Hz
+    /// (drivers commonly normalize 59↔60, 143↔144, 164↔165, 239↔240).
+    pub fn matches_approx(self, other: Mode) -> bool {
+        self.size_eq(other) && self.refresh.abs_diff(other.refresh) <= 1
+    }
+
     pub fn matches_profile(self, p: &Profile) -> bool {
         self.width == p.width
             && self.height == p.height
@@ -48,12 +56,26 @@ pub struct DesktopSnapshot {
     pub monitor: String,
     pub mode: Mode,
     pub scaling: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ccd_scaling: Option<u32>,
 }
 
 impl DesktopSnapshot {
     /// Unknown scaling cannot prove that an explicit scaling request is active.
+    ///
+    /// AMD drivers often omit GDI `DM_DISPLAYFIXEDOUTPUT` while reporting
+    /// `DISPLAYCONFIG_SCALING_STRETCHED` through CCD, so either signal proves
+    /// stretch scaling is already active.
     pub(crate) fn matches_settings(&self, mode: Mode, scaling: Option<u32>) -> bool {
-        self.mode == mode && scaling.is_none_or(|value| self.scaling == Some(value))
+        let scaling_matches = match scaling {
+            None => true,
+            Some(value) if value == win32::STRETCH_SCALING => {
+                self.scaling == Some(value)
+                    || self.ccd_scaling == Some(win32::CCD_SCALING_STRETCHED)
+            }
+            Some(value) => self.scaling == Some(value),
+        };
+        self.mode == mode && scaling_matches
     }
 }
 
@@ -106,8 +128,7 @@ impl DisplayState {
 
     pub fn restore_native(&self, stretch: &Profile) -> Result<Mode> {
         let native = self.native()?;
-        restore_native(native, stretch)?;
-        Ok(native)
+        restore_native(native, stretch)
     }
 
     pub fn toggle(&self, stretch: &Profile) -> Result<Mode> {
@@ -117,24 +138,62 @@ impl DisplayState {
 
 /// Changes the primary display, journaling the change for crash recovery.
 pub fn change_mode(mode: Mode) -> Result<()> {
-    crate::recovery::change(mode, None)
+    crate::recovery::change(mode, None)?;
+    Ok(())
 }
 
 /// Only an explicit Native choice repairs a stretch default saved by old versions.
-pub fn restore_native(mode: Mode, stretch: &Profile) -> Result<()> {
+pub fn restore_native(mode: Mode, stretch: &Profile) -> Result<Mode> {
     crate::recovery::restore_native(mode, stretch)
 }
 
-/// Applies a stretch profile with full-screen scaling and returns the requested mode.
-pub fn apply_stretch(profile: &Profile, panel_refresh: u32) -> Result<Mode> {
-    let mode = Mode {
+/// Picks the best driver-supported refresh rate for a stretch profile.
+///
+/// AMD and Intel drivers frequently expose lower-than-panel refresh rates for
+/// stretched resolutions (e.g. 120 Hz or 60 Hz on a 165 Hz laptop panel) or
+/// differ by ±1 Hz from CCD `vSyncFreq` (143 vs 144, 59 vs 60).
+pub fn resolve_stretch_mode(profile: &Profile, panel_refresh: u32, available: &[Mode]) -> Mode {
+    let target_hz = profile.refresh.unwrap_or(panel_refresh);
+    let rates: Vec<u32> = available
+        .iter()
+        .filter(|m| m.width == profile.width && m.height == profile.height)
+        .map(|m| m.refresh)
+        .collect();
+
+    let refresh = if rates.is_empty() || rates.contains(&target_hz) {
+        target_hz
+    } else if let Some(near) = rates
+        .iter()
+        .copied()
+        .filter(|&hz| hz.abs_diff(target_hz) <= 1)
+        .max()
+    {
+        near
+    } else if profile.refresh.is_none() {
+        rates
+            .iter()
+            .copied()
+            .filter(|&hz| hz <= target_hz)
+            .max()
+            .or_else(|| rates.iter().copied().max())
+            .unwrap_or(target_hz)
+    } else {
+        target_hz
+    };
+
+    Mode {
         width: profile.width,
         height: profile.height,
-        refresh: profile.refresh.unwrap_or(panel_refresh),
-    };
+        refresh,
+    }
+}
+
+/// Applies a stretch profile with full-screen scaling and returns the actual applied mode.
+pub fn apply_stretch(profile: &Profile, panel_refresh: u32) -> Result<Mode> {
+    let available = available_modes();
+    let mode = resolve_stretch_mode(profile, panel_refresh, &available);
     // A 4:3 resolution alone can preserve its aspect ratio and leave side bars.
-    crate::recovery::change(mode, Some(win32::STRETCH_SCALING))?;
-    Ok(mode)
+    crate::recovery::change(mode, Some(win32::STRETCH_SCALING))
 }
 
 /// `native` is the desktop restore target. Stretch uses `panel_refresh`, not the override Hz.
@@ -142,8 +201,7 @@ pub fn toggle_stretch(profile: &Profile, native: Mode, panel_refresh: u32) -> Re
     if current_mode()?.size_eq(native) {
         apply_stretch(profile, panel_refresh)
     } else {
-        restore_native(native, profile)?;
-        Ok(native)
+        restore_native(native, profile)
     }
 }
 
@@ -384,5 +442,70 @@ mod tests {
             classify_mode(Some(panel), Some(panel), Some(panel), Some(&stretch)),
             ModeKind::Native
         );
+    }
+
+    #[test]
+    fn resolve_stretch_mode_adapts_refresh_for_amd_and_intel_drivers() {
+        // Intel 165Hz laptop panel whose 1280x960 only supports 120Hz and 60Hz.
+        let intel_modes = [
+            mode(1920, 1080, 165),
+            mode(1280, 960, 120),
+            mode(1280, 960, 60),
+        ];
+        assert_eq!(
+            resolve_stretch_mode(&Profile::new(1280, 960), 165, &intel_modes),
+            mode(1280, 960, 120)
+        );
+
+        // AMD fractional ±1 Hz match: panel reports 143Hz while driver lists 144Hz.
+        let amd_modes = [mode(1440, 1080, 144), mode(1440, 1080, 60)];
+        assert_eq!(
+            resolve_stretch_mode(&Profile::new(1440, 1080), 143, &amd_modes),
+            mode(1440, 1080, 144)
+        );
+
+        // Explicit refresh in config stays explicit (except ±1 Hz driver match).
+        let explicit = Profile {
+            width: 1280,
+            height: 960,
+            refresh: Some(144),
+        };
+        assert_eq!(
+            resolve_stretch_mode(&explicit, 165, &intel_modes),
+            mode(1280, 960, 144)
+        );
+
+        // Unlisted resolution keeps the target Hz so the driver error reports it.
+        assert_eq!(
+            resolve_stretch_mode(&Profile::new(1728, 1080), 165, &intel_modes),
+            mode(1728, 1080, 165)
+        );
+    }
+
+    #[test]
+    fn desktop_snapshot_accepts_ccd_stretched_when_gdi_omits_fixed_output() {
+        let amd_stretched = DesktopSnapshot {
+            monitor: "monitor-amd".into(),
+            mode: mode(1440, 1080, 144),
+            scaling: None,
+            ccd_scaling: Some(win32::CCD_SCALING_STRETCHED),
+        };
+        assert!(
+            amd_stretched.matches_settings(mode(1440, 1080, 144), Some(win32::STRETCH_SCALING))
+        );
+
+        let aspect_centered = DesktopSnapshot {
+            ccd_scaling: Some(4),
+            ..amd_stretched.clone()
+        };
+        assert!(
+            !aspect_centered.matches_settings(mode(1440, 1080, 144), Some(win32::STRETCH_SCALING))
+        );
+
+        let unknown = DesktopSnapshot {
+            ccd_scaling: None,
+            ..amd_stretched
+        };
+        assert!(!unknown.matches_settings(mode(1440, 1080, 144), Some(win32::STRETCH_SCALING)));
     }
 }

@@ -121,7 +121,13 @@ impl Journal {
 trait DisplayBackend {
     fn snapshot(&self) -> Result<DesktopSnapshot>;
     fn saved_mode(&self) -> Result<Mode>;
-    fn apply(&mut self, mode: Mode, scaling: Option<u32>, save_default: bool) -> Result<()>;
+    fn apply(
+        &mut self,
+        mode: Mode,
+        scaling: Option<u32>,
+        ccd_scaling: Option<u32>,
+        save_default: bool,
+    ) -> Result<()>;
 }
 
 struct WindowsDisplay;
@@ -133,8 +139,14 @@ impl DisplayBackend for WindowsDisplay {
     fn saved_mode(&self) -> Result<Mode> {
         display::saved_mode()
     }
-    fn apply(&mut self, mode: Mode, scaling: Option<u32>, save_default: bool) -> Result<()> {
-        display::apply_mode(mode, scaling, save_default)
+    fn apply(
+        &mut self,
+        mode: Mode,
+        scaling: Option<u32>,
+        ccd_scaling: Option<u32>,
+        save_default: bool,
+    ) -> Result<()> {
+        display::apply_mode(mode, scaling, ccd_scaling, save_default)
     }
 }
 
@@ -171,12 +183,18 @@ impl Session {
         }
         if !current.matches_settings(record.desktop.mode, record.desktop.scaling) {
             backend
-                .apply(record.desktop.mode, record.desktop.scaling, false)
+                .apply(
+                    record.desktop.mode,
+                    record.desktop.scaling,
+                    record.desktop.ccd_scaling,
+                    false,
+                )
                 .context("restore desktop after interrupted display session")?;
         }
         let restored = backend.snapshot()?;
         ensure!(
-            restored.monitor == record.desktop.monitor && restored.mode == record.desktop.mode,
+            restored.monitor == record.desktop.monitor
+                && restored.mode.matches_approx(record.desktop.mode),
             "Windows did not restore the recorded desktop mode"
         );
         self.journal.clear()?;
@@ -188,7 +206,7 @@ impl Session {
         backend: &mut impl DisplayBackend,
         mode: Mode,
         scaling: Option<u32>,
-    ) -> Result<()> {
+    ) -> Result<Mode> {
         let current = backend.snapshot()?;
         let previous = self.journal.load()?;
         let before = current.mode;
@@ -196,15 +214,16 @@ impl Session {
             .filter(|record| record.owns(&current))
             .map(|record| record.desktop)
             .unwrap_or_else(|| current.clone());
-        let restoring = mode == desktop.mode && scaling.is_none();
+        let restoring = mode.matches_approx(desktop.mode) && scaling.is_none();
         let scaling = if restoring { desktop.scaling } else { scaling };
+        let ccd_scaling = if restoring { desktop.ccd_scaling } else { None };
         // Reapplying an active mode can still notify/reinitialize desktop apps.
         // Keep any existing restore target, but don't journal a new no-op session.
         if current.matches_settings(mode, scaling) {
             if restoring {
                 self.journal.clear()?;
             }
-            return Ok(());
+            return Ok(current.mode);
         }
         let mut record = Record {
             version: 1,
@@ -218,20 +237,20 @@ impl Session {
         // A crash immediately after the Windows call must still leave a restore target.
         // Failure to publish aborts the switch before it can affect the display.
         self.journal.save(&record)?;
-        backend.apply(mode, scaling, false)?;
+        backend.apply(mode, scaling, ccd_scaling, false)?;
         let actual = backend.snapshot()?;
         ensure!(
             actual.monitor == record.desktop.monitor,
             "primary monitor changed during display switch"
         );
-        if restoring && actual.mode == record.desktop.mode {
+        if restoring && actual.mode.matches_approx(record.desktop.mode) {
             self.journal.clear()?;
         } else {
             // Drivers can normalize refresh rates. Recover against the actual applied mode.
             record.change = Change::Applied { mode: actual.mode };
             self.journal.save(&record)?;
         }
-        Ok(())
+        Ok(actual.mode)
     }
 
     fn restore_native(
@@ -239,25 +258,29 @@ impl Session {
         backend: &mut impl DisplayBackend,
         mode: Mode,
         stretch: &Profile,
-    ) -> Result<()> {
+    ) -> Result<Mode> {
         let current = backend.snapshot()?;
         let previous = self.journal.load()?;
-        let scaling = previous
-            .filter(|record| record.owns(&current) && record.desktop.mode == mode)
-            .and_then(|record| record.desktop.scaling);
+        let captured = previous
+            .filter(|record| record.owns(&current) && record.desktop.mode.matches_approx(mode))
+            .map(|record| record.desktop);
+        let scaling = captured.as_ref().and_then(|d| d.scaling);
+        let ccd_scaling = captured.as_ref().and_then(|d| d.ccd_scaling);
         let saved = backend.saved_mode()?;
         // The old implementation persisted stretch. An explicit Native choice is
         // the user's restore target; don't guess that target during ordinary startup.
         let repair_default = saved.matches_profile(stretch) && !mode.matches_profile(stretch);
         // Persisting a repaired legacy default is intentional even if already active.
         if repair_default || !current.matches_settings(mode, scaling) {
-            backend.apply(mode, scaling, repair_default)?;
+            backend.apply(mode, scaling, ccd_scaling, repair_default)?;
         }
+        let actual = backend.snapshot()?;
         ensure!(
-            backend.snapshot()?.mode == mode,
+            actual.mode.matches_approx(mode),
             "Windows did not apply the native mode"
         );
-        self.journal.clear()
+        self.journal.clear()?;
+        Ok(actual.mode)
     }
 
     fn finish(&self) -> Result<()> {
@@ -286,12 +309,12 @@ pub fn recover() -> Result<Option<Mode>> {
     session()?.recover(&mut WindowsDisplay, platform::process_is_alive)
 }
 
-pub fn change(mode: Mode, scaling: Option<u32>) -> Result<()> {
+pub fn change(mode: Mode, scaling: Option<u32>) -> Result<Mode> {
     let _lock = platform::display_lock()?;
     session()?.change(&mut WindowsDisplay, mode, scaling)
 }
 
-pub fn restore_native(mode: Mode, stretch: &Profile) -> Result<()> {
+pub fn restore_native(mode: Mode, stretch: &Profile) -> Result<Mode> {
     let _lock = platform::display_lock()?;
     session()?.restore_native(&mut WindowsDisplay, mode, stretch)
 }
@@ -327,6 +350,10 @@ mod tests {
         fail: bool,
         calls: usize,
         journal_before_apply: Option<PathBuf>,
+        /// Simulates AMD/Intel drivers that normalize refresh rates (e.g. 143 -> 144).
+        normalize_refresh: Option<fn(u32) -> u32>,
+        /// Simulates AMD drivers that omit GDI DM_DISPLAYFIXEDOUTPUT and use CCD scaling.
+        ccd_only_scaling: bool,
     }
 
     impl FakeDisplay {
@@ -336,11 +363,14 @@ mod tests {
                     monitor: "monitor-A".into(),
                     mode: DESKTOP,
                     scaling: Some(2),
+                    ccd_scaling: None,
                 },
                 saved: DESKTOP,
                 fail: false,
                 calls: 0,
                 journal_before_apply: None,
+                normalize_refresh: None,
+                ccd_only_scaling: false,
             }
         }
     }
@@ -352,7 +382,13 @@ mod tests {
         fn saved_mode(&self) -> Result<Mode> {
             Ok(self.saved)
         }
-        fn apply(&mut self, mode: Mode, scaling: Option<u32>, save_default: bool) -> Result<()> {
+        fn apply(
+            &mut self,
+            mut mode: Mode,
+            scaling: Option<u32>,
+            ccd_scaling: Option<u32>,
+            save_default: bool,
+        ) -> Result<()> {
             if let Some(path) = &self.journal_before_apply {
                 assert!(
                     Journal(path.clone()).load()?.is_some(),
@@ -361,9 +397,24 @@ mod tests {
             }
             self.calls += 1;
             ensure!(!self.fail, "simulated driver failure");
+            if let Some(normalize) = self.normalize_refresh {
+                mode.refresh = normalize(mode.refresh);
+            }
             self.current.mode = mode;
-            if let Some(scaling) = scaling {
-                self.current.scaling = Some(scaling);
+            if self.ccd_only_scaling {
+                self.current.scaling = None;
+                if scaling == Some(1) {
+                    self.current.ccd_scaling = Some(3);
+                } else if let Some(ccd) = ccd_scaling {
+                    self.current.ccd_scaling = Some(ccd);
+                }
+            } else {
+                if let Some(scaling) = scaling {
+                    self.current.scaling = Some(scaling);
+                }
+                if let Some(ccd) = ccd_scaling {
+                    self.current.ccd_scaling = Some(ccd);
+                }
             }
             if save_default {
                 self.saved = mode;
@@ -432,6 +483,7 @@ mod tests {
                 monitor: "monitor-A".into(),
                 mode: DESKTOP,
                 scaling: Some(2),
+                ccd_scaling: None,
             },
             DesktopSnapshot {
                 monitor: "monitor-A".into(),
@@ -441,11 +493,13 @@ mod tests {
                     refresh: 144,
                 },
                 scaling: None,
+                ccd_scaling: None,
             },
             DesktopSnapshot {
                 monitor: "monitor-B".into(),
                 mode: STRETCH,
                 scaling: Some(1),
+                ccd_scaling: None,
             },
         ] {
             let (_directory, session, mut display) = fixture()?;
@@ -592,7 +646,7 @@ mod tests {
         struct RestoreDisplay(DesktopSnapshot);
         impl Drop for RestoreDisplay {
             fn drop(&mut self) {
-                let _ = display::apply_mode(self.0.mode, self.0.scaling, false);
+                let _ = display::apply_mode(self.0.mode, self.0.scaling, self.0.ccd_scaling, false);
             }
         }
         let directory = tempfile::tempdir()?;
@@ -797,6 +851,131 @@ mod tests {
             assert!(!queried.get());
             assert_eq!(display.calls, 0);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn amd_ccd_only_scaling_skips_redundant_apply_and_recovers_ccd_scaling() -> Result<()> {
+        let (directory, session, mut display) = fixture()?;
+        display.ccd_only_scaling = true;
+        display.current.scaling = None;
+        display.current.ccd_scaling = Some(1); // DISPLAYCONFIG_SCALING_IDENTITY
+
+        let applied = session.change(&mut display, STRETCH, Some(1))?;
+        assert_eq!(applied, STRETCH);
+        assert_eq!(display.current.scaling, None);
+        assert_eq!(display.current.ccd_scaling, Some(3)); // STRETCHED
+        assert_eq!(display.calls, 1);
+
+        // Repeating Stretch sees CCD STRETCHED active and skips redundant flicker.
+        session.change(&mut display, STRETCH, Some(1))?;
+        assert_eq!(display.calls, 1);
+
+        // Crash recovery restores both desktop mode and original CCD scaling.
+        let next = Session::new(
+            &directory.path().join("config.toml"),
+            ProcessIdentity {
+                pid: 999,
+                created: 888,
+            },
+        );
+        assert_eq!(next.recover(&mut display, |_| Ok(false))?, Some(DESKTOP));
+        assert_eq!(display.current.ccd_scaling, Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn driver_refresh_normalization_returns_actual_mode_for_auto_stretch_and_native() -> Result<()>
+    {
+        use crate::autostretch::{Action, AutoPolicy, AutoStretch, GameActivity};
+
+        let (_directory, session, mut display) = fixture()?;
+        // Simulates an AMD/Intel driver that normalizes 143Hz -> 144Hz and 179Hz -> 180Hz.
+        display.normalize_refresh = Some(|hz| match hz {
+            143 => 144,
+            179 => 180,
+            other => other,
+        });
+        let stretch_143 = Mode {
+            width: 1440,
+            height: 1080,
+            refresh: 143,
+        };
+        let stretch_144 = Mode {
+            width: 1440,
+            height: 1080,
+            refresh: 144,
+        };
+
+        let mut auto = AutoStretch::default();
+        let policy = AutoPolicy {
+            enabled: true,
+            restore_on_alt_tab: false,
+        };
+        assert_eq!(
+            auto.observe(policy, GameActivity::Focused, DESKTOP),
+            Some(Action::Stretch { desktop: DESKTOP })
+        );
+        let applied = session.change(&mut display, stretch_143, Some(1))?;
+        assert_eq!(applied, stretch_144);
+        auto.applied(DESKTOP, applied);
+
+        // Next poll observes Windows' actual 144Hz mode: AutoStretch must keep ownership
+        // and restore DESKTOP when the game exits!
+        assert_eq!(
+            auto.observe(policy, GameActivity::Focused, stretch_144),
+            None
+        );
+        assert_eq!(
+            auto.observe(policy, GameActivity::Stopped, stretch_144),
+            Some(Action::Restore { desktop: DESKTOP })
+        );
+
+        // Explicit restore_native tolerates ±1 Hz normalization (179 -> 180).
+        let native_179 = Mode {
+            refresh: 179,
+            ..DESKTOP
+        };
+        let restored =
+            session.restore_native(&mut display, native_179, &Profile::new(1440, 1080))?;
+        assert_eq!(restored, DESKTOP);
+        assert!(session.journal.load()?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_recovery_record_without_ccd_scaling_still_recovers() -> Result<()> {
+        let (_directory, session, mut display) = fixture()?;
+        display.current.mode = STRETCH;
+        display.current.scaling = Some(1);
+        let legacy_toml = r#"
+version = 1
+
+[owner]
+pid = 999
+created = 888
+
+[desktop]
+monitor = "monitor-A"
+scaling = 2
+
+[desktop.mode]
+width = 2560
+height = 1440
+refresh = 180
+
+[change]
+state = "Applied"
+
+[change.mode]
+width = 1440
+height = 1080
+refresh = 180
+"#;
+        fs::write(&session.journal.0, legacy_toml)?;
+        assert_eq!(session.recover(&mut display, |_| Ok(false))?, Some(DESKTOP));
+        assert_eq!(display.current.scaling, Some(2));
+        assert!(session.journal.load()?.is_none());
         Ok(())
     }
 }
