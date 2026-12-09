@@ -1,0 +1,6 @@
+<Configuration>
+    <Networking>Enable</Networking>
+    <ClipboardRedirection>Enable</ClipboardRedirection>
+    <VGpu>Enable</VGpu>
+    <MemoryInMB>4096</MemoryInMB>
+</Configuration>

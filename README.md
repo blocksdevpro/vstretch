@@ -21,6 +21,8 @@ No Rust or terminal is required for the downloaded app:
 3. Double-click it. Vstretch appears in the system tray without opening a console window.
 4. Click its tray icon to open the menu. If Windows hides the icon, open the tray overflow with the arrow beside the clock.
 
+The executable is self-contained: it needs no Visual C++ Redistributable and runs on clean Windows 10/11 installs, including Windows Sandbox. If v1.3.2 or earlier shows **"VCRUNTIME140.dll was not found"**, download the latest release again or rerun the installer below. The in-app updater cannot start on such a system, but the installer replaces the old executable and keeps your configuration.
+
 To install with **Windows PowerShell** and add Vstretch to your user PATH, run:
 
 ```powershell
@@ -42,13 +44,15 @@ Optional: add that folder to your PATH if you want `vstretch` / `vstretch -a` fr
 <details>
 <summary>Build from source (Rust)</summary>
 
-Build on Windows with the MSVC toolchain and Visual Studio C++ build tools. Local builds and CI use Rust 1.99, pinned in `rust-toolchain.toml`.
+Build on Windows with the MSVC toolchain and Visual Studio C++ build tools. Local builds and CI use Rust 1.99, pinned in `rust-toolchain.toml`. `.cargo/config.toml` links the C runtime statically (`+crt-static`), so a release build runs without `VCRUNTIME140.dll`.
 
 ```powershell
 cargo install --locked --git https://github.com/blocksdevpro/vstretch.git
 # or from a local clone:
 cargo install --locked --path .
 ```
+
+`cargo install --git` ignores the repository's `.cargo/config.toml`. That binary depends on the Visual C++ runtime, which the build tools already install. To build a copy for other PCs, set `$env:RUSTFLAGS = '-C target-feature=+crt-static'` first or use `--path` from a clone.
 
 </details>
 
@@ -215,8 +219,11 @@ cargo fmt --all -- --check
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 cargo build --release --locked
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/release-imports.Tests.ps1
 .\target\release\vstretch.exe --version
 ```
+
+`tests/release-imports.Tests.ps1` reads the release executable's PE import table and fails if it loads `VCRUNTIME140.dll`, `MSVCP*.dll`, `ucrtbase.dll`, or `api-ms-win-crt-*` DLLs. Pass `-Executable <path>` to check another build. To try a release on a clean system, open `tests/sandbox.wsb` in Windows Sandbox and run the install command there.
 
 CI runs these checks on Windows for pushes and pull requests targeting `main` and `develop`. For the landing page's separate build and checks, see the [website README](website/README.md).
 
