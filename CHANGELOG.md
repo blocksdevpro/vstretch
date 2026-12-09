@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-09
+
+### Added
+
+- Automatic background update checks in the system tray (on startup and every hour) plus a Check for updates / Install update tray menu button that verifies SHA-256, replaces `vstretch.exe`, and restarts the tray automatically
+- Non-destructive `vstretch --diagnose` CLI report showing the active primary GPU vendor (AMD, Intel, NVIDIA), CCD vs EDID modes, scaling state, and per-preset `CDS_TEST` results
+- Automatic first-run fallback to the best supported stretch preset when `1440×1080` is not in the display's EDID, plus `(n/a)` availability indicators in the tray menu and TUI preset picker
+
+### Fixed
+
+- Detect the true panel native resolution via CCD `DISPLAYCONFIG_TARGET_PREFERRED_MODE` (including under AMD/Intel Display Scaling and on 90°/270°-rotated handheld panels) instead of losing native mode while stretched
+- Match fractional CCD refresh rates (`143.998 Hz`, `59.94 Hz`, etc.) and per-resolution refresh caps against enumerated driver modes, and fall back to raw adapter modes (`EDS_RAWMODE`) and driver-chosen refresh rates on `DISP_CHANGE_BADMODE` instead of failing (e.g. `1440x1080 @ 59Hz`)
+- Select driver-enumerated `DEVMODEW` entries (preserving color depth, orientation, and Intel per-scaling entries), fall back cleanly when AMD/Intel drivers reject GDI `DM_DISPLAYFIXEDOUTPUT`, and reinforce or restore full-screen scaling via temporary CCD `SetDisplayConfig` (`DISPLAYCONFIG_SCALING_STRETCHED`)
+- Return the actual applied display mode through recovery so ±1 Hz driver refresh normalization no longer breaks automatic restore on game exit or crash recovery
+- Skip failing non-primary adapter paths on hybrid multi-GPU systems, retry `QueryDisplayConfig` on `ERROR_INSUFFICIENT_BUFFER`, fall back gracefully when monitor interface IDs are absent, and list supported stretch presets with GPU-specific hints when a resolution is unavailable
+
 ## [1.3.3] - 2026-12-09
 
 ### Fixed
@@ -100,7 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vstretch --auto` quiet toggle for hotkeys
 - Popular stretch presets and first-run config under `%APPDATA%\vstretch\config.toml`
 
-[Unreleased]: https://github.com/blocksdevpro/vstretch/compare/v1.3.3...develop
+[Unreleased]: https://github.com/blocksdevpro/vstretch/compare/v1.4.0...develop
+[1.4.0]: https://github.com/blocksdevpro/vstretch/compare/v1.3.3...v1.4.0
 [1.3.3]: https://github.com/blocksdevpro/vstretch/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/blocksdevpro/vstretch/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/blocksdevpro/vstretch/compare/v1.3.0...v1.3.1
