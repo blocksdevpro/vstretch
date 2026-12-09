@@ -8,12 +8,14 @@ use super::{
     hotkey::Hotkey,
     menu::{Command, TrayMenu},
     theme, tray_icon,
+    updater::{TrayUpdater, UpdateNotice},
 };
 use crate::{
     autostretch::{Action, AutoStretch, GameActivity},
     config::Config,
-    display::{self, DisplayState, ModeKind},
+    display::{self, DisplayState, Mode, ModeKind},
     game, platform, startup,
+    update::Release,
     wake::{PowerWatcher, WakePlan, WakeRestore},
 };
 
@@ -23,12 +25,14 @@ pub(super) struct App {
     pub(super) icon: TrayIcon,
     pub(super) auto: AutoStretch,
     pub(super) display: DisplayState,
+    pub(super) available_modes: Vec<Mode>,
     pub(super) activity: GameActivity,
     pub(super) error: Option<String>,
     pub(super) hotkey: Hotkey,
     pub(super) hotkey_error: Option<String>,
     pub(super) power: PowerWatcher,
     pub(super) wake: WakeRestore,
+    pub(super) updater: TrayUpdater,
 }
 
 impl App {
@@ -51,12 +55,14 @@ impl App {
             icon,
             auto: AutoStretch::default(),
             display: DisplayState::default(),
+            available_modes: Vec::new(),
             activity: GameActivity::Stopped,
             error: None,
             hotkey,
             hotkey_error,
             power: PowerWatcher::new(),
             wake: WakeRestore::default(),
+            updater: TrayUpdater::new(),
         };
         app.refresh_display();
         if let Err(error) = startup::initialize(&mut app.config) {
@@ -74,6 +80,7 @@ impl App {
 
     pub(super) fn refresh_display(&mut self) {
         self.display = DisplayState::read(self.config.native.as_ref());
+        self.available_modes = display::available_modes();
     }
 
     pub(super) fn refresh_startup(&mut self) {
@@ -92,6 +99,10 @@ impl App {
 
     pub(super) fn sync_menu(&mut self) {
         self.menu.sync(&self.config, &self.display);
+        self.menu
+            .sync_preset_support(&self.config, &self.available_modes);
+        self.menu
+            .sync_update(&self.updater.menu_label(), self.updater.menu_enabled());
         let status = {
             let mut problems = Vec::new();
             if let Some(error) = &self.error {
@@ -121,9 +132,14 @@ impl App {
                 .collect::<String>()
                 .replace('&', "&&"),
         );
+        let tooltip_detail = if self.error.is_none() && self.hotkey_error.is_none() {
+            self.updater.tooltip_note().unwrap_or(status)
+        } else {
+            status
+        };
         let _ = self.icon.set_tooltip(Some(format!(
             "{APP_LABEL} | {}",
-            status
+            tooltip_detail
                 .chars()
                 .take(100)
                 .collect::<String>()
@@ -131,7 +147,42 @@ impl App {
         )));
     }
 
+    fn prompt_install(&mut self, release: Release) {
+        let message = format!(
+            "Vstretch v{} is available (you have v{}).\n\n\
+             Download and install now? Your display settings stay saved and Vstretch will restart automatically.",
+            release.version,
+            env!("CARGO_PKG_VERSION")
+        );
+        if platform::confirm(&message) {
+            self.updater.install_release(release);
+        }
+    }
+
+    fn poll_updater(&mut self) {
+        let Some(notice) = self.updater.poll() else {
+            return;
+        };
+        match notice {
+            UpdateNotice::UpToDate => {
+                platform::show_info(&format!(
+                    "Vstretch v{} is up to date.",
+                    env!("CARGO_PKG_VERSION")
+                ));
+            }
+            UpdateNotice::PromptInstall(release) => {
+                self.prompt_install(release);
+            }
+            UpdateNotice::Restart => {}
+            UpdateNotice::Failed(error) => {
+                self.error = Some(format!("Update: {error}"));
+                platform::show_error(&format!("Update failed: {error}"));
+            }
+        }
+    }
+
     pub(super) fn tick(&mut self) {
+        self.poll_updater();
         // --tui may have saved a preset or native override while the tray runs.
         // Invalid external edits leave the last valid config in use and visible.
         match Config::load() {
@@ -292,7 +343,20 @@ impl App {
                 let enabled = !self.config.hotkey_enabled;
                 self.config.set_hotkey_enabled(enabled)?;
             }
+            Command::CheckUpdate => {
+                if let Some(release) = self.updater.available_release().cloned() {
+                    self.prompt_install(release);
+                } else {
+                    self.updater.check_now();
+                }
+            }
             Command::Exit => {
+                if self.updater.is_installing() {
+                    platform::show_info(
+                        "Vstretch is finishing an update and will restart automatically.",
+                    );
+                    return Ok(false);
+                }
                 self.restore_on_exit()?;
                 return Ok(true);
             }

@@ -6,7 +6,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem,
 use super::APP_LABEL;
 use crate::{
     config::{Config, Profile, hotkey, presets::POPULAR_STRETCH},
-    display::{DisplayState, ModeKind},
+    display::{DisplayState, Mode, ModeKind},
 };
 
 /// A menu choice or hotkey press for the tray app to carry out.
@@ -19,6 +19,7 @@ pub(super) enum Command {
     RestoreOnAltTab,
     Startup,
     HotkeyEnabled,
+    CheckUpdate,
     Exit,
 }
 
@@ -44,6 +45,7 @@ pub(super) struct TrayMenu {
     pub(super) restore_on_alt_tab: CheckMenuItem,
     pub(super) startup: CheckMenuItem,
     pub(super) hotkey_enabled: CheckMenuItem,
+    pub(super) check_update: MenuItem,
     pub(super) exit: MenuItem,
 }
 
@@ -105,6 +107,7 @@ impl TrayMenu {
             &PredefinedMenuItem::separator(),
             &startup,
         ])?;
+        let check_update = MenuItem::new("Check for updates", true, None);
         let exit = MenuItem::new("Exit", true, None);
         root.append_items(&[
             &version,
@@ -117,6 +120,7 @@ impl TrayMenu {
             &PredefinedMenuItem::separator(),
             &automatic_menu,
             &settings_menu,
+            &check_update,
             &PredefinedMenuItem::separator(),
             &exit,
         ])?;
@@ -131,6 +135,7 @@ impl TrayMenu {
             restore_on_alt_tab,
             startup,
             hotkey_enabled,
+            check_update,
             exit,
         })
     }
@@ -150,6 +155,8 @@ impl TrayMenu {
             Some(Command::Startup)
         } else if id == self.hotkey_enabled.id() {
             Some(Command::HotkeyEnabled)
+        } else if id == self.check_update.id() {
+            Some(Command::CheckUpdate)
         } else if id == self.exit.id() {
             Some(Command::Exit)
         } else {
@@ -192,6 +199,44 @@ impl TrayMenu {
                 .map(|hotkey| format!("Enable hotkey\t{hotkey}"))
                 .unwrap_or_else(|_| "Enable hotkey".into()),
         );
+    }
+
+    /// Labels the Stretch action and presets that the active GPU/display does
+    /// not currently report, helping AMD and Intel users spot immediately usable modes.
+    pub(super) fn sync_preset_support(&self, config: &Config, available: &[Mode]) {
+        if available.is_empty() {
+            return;
+        }
+        let stretch_supported = available
+            .iter()
+            .any(|m| m.width == config.stretch.width && m.height == config.stretch.height);
+        if !stretch_supported {
+            self.stretch.set_text(format!(
+                "Stretch\t{} × {} (n/a)",
+                config.stretch.width, config.stretch.height
+            ));
+        }
+        for (profile, item) in &self.presets {
+            let supported = available
+                .iter()
+                .any(|m| m.width == profile.width && m.height == profile.height);
+            let aspect = POPULAR_STRETCH
+                .iter()
+                .find(|p| p.width == profile.width && p.height == profile.height)
+                .map(|p| p.aspect)
+                .unwrap_or("Custom");
+            let label = if supported {
+                format!("{} × {}\t{aspect}", profile.width, profile.height)
+            } else {
+                format!("{} × {}\t{aspect} (n/a)", profile.width, profile.height)
+            };
+            item.set_text(label);
+        }
+    }
+
+    pub(super) fn sync_update(&self, label: &str, enabled: bool) {
+        self.check_update.set_text(label);
+        self.check_update.set_enabled(enabled);
     }
 }
 
@@ -314,5 +359,68 @@ mod tests {
             },
         );
         assert_eq!(menu_caption(root, 3), "Toggle mode\tCtrl+Shift+F9");
+    }
+
+    #[test]
+    fn sync_preset_support_marks_unavailable_presets_for_amd_and_intel_edids() {
+        let config = Config::default();
+        let menu = TrayMenu::new(&config).unwrap();
+        let intel_edid = [
+            Mode {
+                width: 1920,
+                height: 1080,
+                refresh: 144,
+            },
+            Mode {
+                width: 1280,
+                height: 960,
+                refresh: 120,
+            },
+            Mode {
+                width: 1024,
+                height: 768,
+                refresh: 60,
+            },
+        ];
+        menu.sync_preset_support(&config, &intel_edid);
+        let root = HMENU(menu.root.hpopupmenu() as _);
+        assert_eq!(menu_caption(root, 5), "Stretch\t1440 × 1080 (n/a)");
+        let presets_submenu =
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetSubMenu(root, 6) };
+        let idx_1440 = menu
+            .presets
+            .iter()
+            .position(|(p, _)| p.width == 1440 && p.height == 1080)
+            .unwrap() as u32;
+        let idx_1280 = menu
+            .presets
+            .iter()
+            .position(|(p, _)| p.width == 1280 && p.height == 960)
+            .unwrap() as u32;
+        assert_eq!(
+            menu_caption(presets_submenu, idx_1440),
+            "1440 × 1080\t4:3 (n/a)"
+        );
+        assert_eq!(menu_caption(presets_submenu, idx_1280), "1280 × 960\t4:3");
+    }
+
+    #[test]
+    fn check_for_updates_menu_item_maps_and_updates_label() {
+        let config = Config::default();
+        let menu = TrayMenu::new(&config).unwrap();
+        let root = HMENU(menu.root.hpopupmenu() as _);
+        assert_eq!(menu_caption(root, 10), "Check for updates");
+        assert!(matches!(
+            menu.command(menu.check_update.id()),
+            Some(Command::CheckUpdate)
+        ));
+
+        menu.sync_update("Install update\tv9.0.0", true);
+        assert_eq!(menu_caption(root, 10), "Install update\tv9.0.0");
+        assert!(menu.check_update.is_enabled());
+
+        menu.sync_update("Checking for updates…", false);
+        assert_eq!(menu_caption(root, 10), "Checking for updates…");
+        assert!(!menu.check_update.is_enabled());
     }
 }
