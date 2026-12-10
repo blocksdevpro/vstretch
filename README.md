@@ -81,9 +81,9 @@ The header shows the installed app version and current display. Manual mode cont
 | **Check for updates** | Check GitHub for a newer release, or install an available update and restart the tray automatically |
 | **Exit** | Close the tray app; restore an automatic display change that it still owns |
 
-The Native and Stretch checkmarks reflect the current display. Preset checkmarks reflect your saved choice. Vstretch stays running as a background process while its tray icon is active; no main window needs to stay open. Opening it again with the same configuration keeps a single tray instance. Windows may place its icon in the tray overflow beside the clock.
+The Native and Stretch checkmarks reflect the current display. Preset checkmarks reflect your saved choice. Vstretch stays running as a background process while its tray icon is active; no main window needs to stay open. Launching `vstretch.exe` or its desktop/Start Menu shortcut shows a tray notification and opens the tray menu right away—and launching it again while already running focuses the existing tray instance and opens its menu instead of starting a second icon. Windows sign-in (`Start with Windows`) and automatic update restarts launch quietly in the background (`--background`). Windows may place its icon in the tray overflow beside the clock.
 
-**Stretch presets** lists built-in resolutions with their aspect ratios. A saved resolution outside that list appears as **Custom**. If Vstretch cannot resolve a native target, **Native** shows **Unavailable**, and both **Native** and **Stretch** are disabled. Set a native override through the TUI to supply a restore target.
+**Stretch presets** lists 21 built-in resolutions with their aspect ratios, marking any resolution not reported by your GPU driver as `(n/a)`. A saved resolution outside that list appears as **Custom**. If Vstretch cannot resolve a native target, **Native** shows **Unavailable**, and both **Native** and **Stretch** are disabled. Set a native override through the TUI to supply a restore target.
 
 Auto-stretch is enabled by default. It detects `VALORANT-Win64-Shipping.exe` and `cs2.exe`, applies your preset when the game gains focus, and restores the previous desktop when you close the game. Alt+Tab leaves the resolution unchanged by default. Enable **Restore desktop on Alt+Tab** if you want focus-based switching. The option is off for new and existing configurations unless you enable it.
 
@@ -91,7 +91,7 @@ Disable auto-stretch in the menu if you prefer manual switching. Manual mode cho
 
 If your PC sleeps or a monitor turns off while stretched, Windows resets the display to native on wake. The tray notices this and applies your stretch preset again once the monitors settle, without changing which desktop mode is restored later. It does not stretch again if the game closed while you were away, and choosing Native, Stretch, Toggle, or a preset yourself cancels the restore.
 
-**Start with Windows** is enabled automatically on the first tray launch. It adds a per-user startup entry and requires no admin rights. You can turn it off in the tray menu; that choice is remembered across launches. Keep the executable in the same folder. If you move it, enable the option again from its new location.
+**Start with Windows** is enabled automatically on the first tray launch. It adds a per-user startup entry (`"<path>" --background`) and requires no admin rights. You can turn it off in the tray menu; that choice is remembered across launches. If you move the executable to a new folder and remove the old copy, launching it from the new folder repairs the startup entry automatically; otherwise toggle the option from the new location.
 
 Errors appear in the tray menu and tooltip. Manual failures also open an error dialog. Failed automatic switches wait for the current session to end before trying again. Manually applied modes remain active after Exit.
 
@@ -128,7 +128,7 @@ The system tray automatically checks GitHub for newer stable releases in the bac
 
 The terminal interface also checks GitHub in the background when you open it with `--tui`. An update banner appears when a new version is available. Press `u`, then `Enter` to download and install it, or `Esc` to keep using your current version. Quit and reopen Vstretch after installation.
 
-Updates replace the executable in its current folder and preserve your display config. They refresh existing desktop and Start Menu shortcuts that point to that executable and notify Windows to reload their icons. Portable copies do not create shortcuts or take over another installation's startup entry. A running tray restores any desktop mode it owns, releases its icon and hotkey, and restarts with the updated executable after installation finishes. The TUI still needs to be closed and reopened. The download must match the release's SHA-256 digest before replacement. Offline checks show a retry message and keep the TUI usable. The hotkey command `--auto` skips update checks.
+Updates replace the executable in its current folder and preserve your display config. For standard `vstretch.exe` installations, in-app updates also sync any other linked `vstretch.exe` copies referenced by Desktop/Start Menu shortcuts, Windows startup, or `%LOCALAPPDATA%\vstretch\bin`, repair dead shortcuts and startup entries, and notify Windows to reload their icons. Renamed or isolated portable copies do not create shortcuts or take over another live installation's startup entry. A running tray restores any desktop mode it owns, releases its icon and hotkey, and restarts quietly (`--background`) with the updated executable after installation finishes. The TUI still needs to be closed and reopened. The download must match the release's SHA-256 digest before replacement. Offline checks show a retry message and keep the TUI usable. The hotkey command `--auto` skips update checks.
 
 You can also check or update from a terminal:
 
@@ -175,7 +175,7 @@ Created automatically on first launch at:
 
 Choose a stretch preset in the tray menu. Use `vstretch --tui` to set a custom native resolution under **Change default native…**.
 
-The default stretch resolution is 1440×1080. Native is auto-detected from the panel unless `[native]` is set. Stretch uses panel refresh unless `refresh` is set on `[stretch]`. If a native override omits `refresh`, it uses panel Hz, falling back to 60 Hz when panel detection fails.
+The default stretch resolution is 1440×1080 (or the best supported preset if your display's EDID does not include 1440×1080). Native is auto-detected from the panel unless `[native]` is set. Stretch uses panel refresh unless `refresh` is set on `[stretch]`. If a native override omits `refresh`, it uses panel Hz, falling back to 60 Hz when panel detection fails.
 
 Set `VSTRETCH_CONFIG` to an absolute file path to use a separate configuration, such as for portable use or development checks.
 
