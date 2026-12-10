@@ -95,9 +95,31 @@ function Invoke-VstretchRequest {
     }
 }
 
+function Normalize-VstretchPath {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return '' }
+    $clean = $Path.Trim()
+    if ($clean.StartsWith('\\?\UNC\')) { $clean = '\\' + $clean.Substring(8) }
+    elseif ($clean.StartsWith('\\?\')) { $clean = $clean.Substring(4) }
+    try { return [IO.Path]::GetFullPath($clean).TrimEnd('\') } catch { return $clean.TrimEnd('\') }
+}
+
+function Get-VstretchRunTarget {
+    param([string]$CommandValue)
+    if ([string]::IsNullOrWhiteSpace($CommandValue)) { return '' }
+    $trimmed = $CommandValue.Trim()
+    if ($trimmed.StartsWith('"')) {
+        $end = $trimmed.IndexOf('"', 1)
+        if ($end -gt 1) { return $trimmed.Substring(1, $end - 1) }
+        return ''
+    }
+    return ($trimmed -split '\s+', 2)[0]
+}
+
 function Sync-VstretchIntegration {
     param([string]$Executable, [switch]$ExistingOnly)
 
+    $Executable = Normalize-VstretchPath $Executable
     $directory = Split-Path -Parent $Executable
     if (-not $NoShortcut) {
         $folders = @([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs))
@@ -113,8 +135,11 @@ function Sync-VstretchIntegration {
                 $shortcut = $null
                 try {
                     $shortcut = $shell.CreateShortcut($link)
-                    # A portable copy must not take over another installation's shortcuts.
-                    if ($ExistingOnly -and $shortcut.TargetPath -ine $Executable) { continue }
+                    $currentTarget = Normalize-VstretchPath $shortcut.TargetPath
+                    # A portable copy must not take over another existing installation's shortcuts,
+                    # but a dead shortcut (missing target) should be repaired to this executable.
+                    if ($ExistingOnly -and $currentTarget -ine $Executable -and
+                        $currentTarget -and (Test-Path -LiteralPath $currentTarget)) { continue }
                     $null = New-Item -ItemType Directory -Path $folder -Force
                     $shortcut.TargetPath = $Executable
                     $shortcut.Arguments = ''
@@ -132,15 +157,20 @@ function Sync-VstretchIntegration {
             $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
         }
     }
-    # Preserve disabled startup. Repoint an existing entry when reinstalling elsewhere.
+    # Preserve disabled startup. Repoint an existing entry when reinstalling elsewhere,
+    # and repair dead entries (missing target) or legacy entries lacking --background.
     $run = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(
         'Software\Microsoft\Windows\CurrentVersion\Run', $true)
     if ($null -ne $run) {
         try {
             $previous = $run.GetValue('Vstretch')
-            if ($null -ne $previous -and
-                (-not $ExistingOnly -or $previous -ieq ('"' + $Executable + '"'))) {
-                $command = '"' + $Executable + '"'
+            $previousTarget = Normalize-VstretchPath (Get-VstretchRunTarget ([string]$previous))
+            $command = '"' + $Executable + '" --background'
+            $ownsEntry = (-not $ExistingOnly) -or
+                ($previousTarget -ieq $Executable) -or
+                (-not $previousTarget) -or
+                (-not (Test-Path -LiteralPath $previousTarget))
+            if ($null -ne $previous -and $ownsEntry) {
                 if ($command.Length -gt 260) { throw 'Startup executable path exceeds the Windows Run limit.' }
                 $run.SetValue('Vstretch', $command)
             }

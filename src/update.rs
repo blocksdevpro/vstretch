@@ -126,20 +126,205 @@ pub fn install(release: &Release) -> Result<()> {
 
 fn install_download(bytes: &[u8], release: &Release) -> Result<()> {
     verify_binary(bytes, release)?;
-    let executable = std::env::current_exe().context("locate vstretch.exe")?;
+    let executable =
+        strip_verbatim_prefix(&std::env::current_exe().context("locate vstretch.exe")?);
     let directory = executable.parent().context("executable has no directory")?;
     // The installer uses the same exclusive file handle, including during repairs.
     let _lock = installation_lock(directory)?;
+    // Stage on the same volume as vstretch.exe and close the write handle before
+    // self_replace reads/moves it so Windows sharing policies never block replacement.
     let mut staged = tempfile::Builder::new()
         .prefix("vstretch-update-")
         .suffix(".exe")
-        .tempfile()
+        .tempfile_in(directory)
         .context("stage update")?;
     staged.write_all(bytes).context("write update")?;
-    staged.flush()?;
-    replace_executable(staged.path())?;
-    refresh_integration(&executable)
-        .context("executable updated, but Windows integration repair failed; rerun the installer")
+    staged.as_file().sync_all().context("flush update")?;
+    let staged_path = staged.into_temp_path();
+    replace_executable(&staged_path)?;
+    drop(staged_path);
+    cleanup_old_backups(directory);
+    refresh_integration(&executable).context(
+        "executable updated, but Windows integration repair failed; rerun the installer",
+    )?;
+    // Release our lock before syncing any other linked vstretch.exe copies
+    // (such as Desktop/Start Menu shortcut or Run targets in another folder).
+    drop(_lock);
+    if is_vstretch_exe_name(&executable) {
+        sync_linked_installations(&executable, bytes, &release.sha256);
+    }
+    Ok(())
+}
+
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(plain) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(plain)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn is_vstretch_exe_name(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("vstretch.exe"))
+}
+
+fn normalized_key(path: &Path) -> String {
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    strip_verbatim_prefix(&resolved)
+        .to_string_lossy()
+        .to_ascii_lowercase()
+}
+
+fn cleanup_old_backups(directory: &Path) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with(".vstretch-old-") && name.ends_with(".exe") {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+/// Atomically replaces another `vstretch.exe` binary on disk (even if currently
+/// running, since Windows allows renaming a running image) under that folder's
+/// `.install.lock`, rolling back if the final move fails.
+fn replace_other_executable(target: &Path, bytes: &[u8], expected_sha256: &str) -> Result<bool> {
+    let directory = target
+        .parent()
+        .context("target executable has no directory")?;
+    let _lock = installation_lock(directory)?;
+    if let Ok(existing) = fs::read(target)
+        && format!("{:x}", Sha256::digest(&existing)) == expected_sha256
+    {
+        cleanup_old_backups(directory);
+        return Ok(false);
+    }
+    let mut staged = tempfile::Builder::new()
+        .prefix(".vstretch-sync-")
+        .suffix(".exe")
+        .tempfile_in(directory)
+        .context("stage linked update")?;
+    staged.write_all(bytes).context("write linked update")?;
+    staged.as_file().sync_all().context("flush linked update")?;
+    let staged_path = staged.into_temp_path();
+
+    let backup = directory.join(format!(
+        ".vstretch-old-{}-{}.exe",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    fs::rename(target, &backup).context("move previous linked vstretch.exe aside")?;
+    if let Err(error) = fs::rename(&staged_path, target) {
+        let _ = fs::rename(&backup, target);
+        return Err(error).context("install linked vstretch.exe; original kept");
+    }
+    // Keep staged_path from trying to remove the moved file.
+    let _ = staged_path.keep();
+    let _ = fs::remove_file(&backup);
+    cleanup_old_backups(directory);
+    Ok(true)
+}
+
+/// Reads the target paths of existing Desktop and Start Menu `vstretch.lnk` shortcuts.
+fn shortcut_targets() -> Vec<PathBuf> {
+    let Ok(system_root) = std::env::var("SystemRoot") else {
+        return Vec::new();
+    };
+    let powershell =
+        PathBuf::from(system_root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let script = r#"
+$shell = New-Object -ComObject WScript.Shell
+try {
+    foreach ($f in @([Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs'))) {
+        if (-not $f) { continue }
+        $lnk = Join-Path $f 'vstretch.lnk'
+        if (Test-Path -LiteralPath $lnk) {
+            $s = $shell.CreateShortcut($lnk)
+            try { if ($s.TargetPath) { [Console]::Out.WriteLine($s.TargetPath) } }
+            finally { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($s) }
+        }
+    }
+} finally { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
+"#;
+    let Ok(output) = Command::new(powershell)
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Best-effort sync of any other `vstretch.exe` copy pointed to by Desktop/Start
+/// Menu shortcuts, Windows Startup (`Run\Vstretch`), or the standard install dir.
+///
+/// Prevents a common edge case where a user updates one copy (e.g. from PATH or
+/// a downloaded folder) while their Desktop shortcut or Start with Windows still
+/// launches an older copy in another folder.
+fn sync_linked_installations(current: &Path, bytes: &[u8], expected_sha256: &str) {
+    let mut candidates = shortcut_targets();
+    if let Ok(Some(run_target)) = crate::startup::registered_executable() {
+        candidates.push(run_target);
+    }
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        let standard = PathBuf::from(local_app_data)
+            .join("vstretch")
+            .join("bin")
+            .join("vstretch.exe");
+        if standard.exists() {
+            candidates.push(standard);
+        }
+    }
+
+    let current_key = normalized_key(current);
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(current_key);
+
+    for candidate in candidates {
+        let clean = strip_verbatim_prefix(&candidate);
+        if !is_vstretch_exe_name(&clean) || !clean.is_file() {
+            continue;
+        }
+        let key = normalized_key(&clean);
+        if !seen.insert(key) {
+            continue;
+        }
+        if let Ok(updated) = replace_other_executable(&clean, bytes, expected_sha256)
+            && updated
+        {
+            let _ = refresh_integration(&clean);
+        }
+    }
 }
 
 fn installation_lock(directory: &Path) -> Result<File> {
@@ -477,5 +662,60 @@ pub(crate) mod tests {
         assert!(!watch.changed());
         fs::copy(&backup, &executable).unwrap();
         assert!(!watch.changed(), "identical content should not restart");
+    }
+
+    #[test]
+    fn strip_verbatim_and_vstretch_name_helpers_handle_edge_cases() {
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\C:\Users\Player\vstretch.exe")),
+            PathBuf::from(r"C:\Users\Player\vstretch.exe")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\UNC\server\share\vstretch.exe")),
+            PathBuf::from(r"\\server\share\vstretch.exe")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"C:\Tools\vstretch.exe")),
+            PathBuf::from(r"C:\Tools\vstretch.exe")
+        );
+        assert!(is_vstretch_exe_name(Path::new(r"C:\Tools\VSTRETCH.EXE")));
+        assert!(!is_vstretch_exe_name(Path::new(r"C:\Tools\portable.exe")));
+        assert!(!is_vstretch_exe_name(Path::new(
+            r"C:\Tools\vstretch-test.exe"
+        )));
+    }
+
+    #[test]
+    fn replace_other_executable_syncs_older_copy_skips_current_and_respects_lock() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("vstretch.exe");
+        fs::write(&target, b"MZold").unwrap();
+
+        let new_bytes = b"MZnew-v1.4.1";
+        let new_hash = format!("{:x}", Sha256::digest(new_bytes));
+
+        // First replacement updates the older copy and removes backup files.
+        assert!(replace_other_executable(&target, new_bytes, &new_hash).unwrap());
+        assert_eq!(fs::read(&target).unwrap(), new_bytes);
+        let leftover_backups = fs::read_dir(directory.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".vstretch-old-")
+            })
+            .count();
+        assert_eq!(leftover_backups, 0);
+
+        // Second call sees matching SHA-256 and skips replacement.
+        assert!(!replace_other_executable(&target, new_bytes, &new_hash).unwrap());
+
+        // Holding the directory's installation lock rejects concurrent replacement.
+        let _lock = installation_lock(directory.path()).unwrap();
+        let newer = b"MZnewer";
+        let newer_hash = format!("{:x}", Sha256::digest(newer));
+        assert!(replace_other_executable(&target, newer, &newer_hash).is_err());
+        assert_eq!(fs::read(&target).unwrap(), new_bytes);
     }
 }
