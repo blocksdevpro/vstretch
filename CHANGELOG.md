@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-10
+
+### Added
+
+- Expanded built-in stretch presets to 21 options, adding popular 1440p, 1080p, and EDID-friendly resolutions (`2304×1440`, `1800×1440`, `1620×1080`, `1568×1080`, `1350×1080`, `1280×1080`, `1080×1080`, `1400×1050`, `1280×800`, and `800×600`)
+
+### Fixed
+
+- Show immediate feedback when double-clicking `vstretch.exe` or opening the desktop/Start Menu shortcut: display a silent native Windows tray notification and open the tray menu automatically on launch, and wake the existing tray instance to open its menu when launched while already running
+- Launch Windows startup entries and automatic update restarts quietly with `--background` so sign-in and updates stay unobtrusive in the tray
+- Ensure in-app updates sync any other linked `vstretch.exe` copies referenced by Desktop/Start Menu shortcuts, Windows startup (`Run\Vstretch`), or `%LOCALAPPDATA%\vstretch\bin`, repair dead shortcuts and startup entries after moving the executable, stage updates on the same drive with closed handles, and match Windows startup paths case-insensitively
+- Fall back to the named primary display device when Windows returns `0x0 @ 0Hz` for `ENUM_REGISTRY_SETTINGS` on multi-monitor setups
+
 ## [1.4.0] - 2026-12-09
 
 ### Added
@@ -116,7 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vstretch --auto` quiet toggle for hotkeys
 - Popular stretch presets and first-run config under `%APPDATA%\vstretch\config.toml`
 
-[Unreleased]: https://github.com/blocksdevpro/vstretch/compare/v1.4.0...develop
+[Unreleased]: https://github.com/blocksdevpro/vstretch/compare/v1.4.1...develop
+[1.4.1]: https://github.com/blocksdevpro/vstretch/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/blocksdevpro/vstretch/compare/v1.3.3...v1.4.0
 [1.3.3]: https://github.com/blocksdevpro/vstretch/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/blocksdevpro/vstretch/compare/v1.3.1...v1.3.2

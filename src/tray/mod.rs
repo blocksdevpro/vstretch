@@ -1,12 +1,14 @@
 //! Runs menu commands and automatic display polling on one Windows UI thread.
 //!
 //! - [`app`]: settings, the latest display reading, and automatic switching.
+//! - [`feedback`]: native launch notifications and popup menu activation.
 //! - [`menu`]: the native menu and the commands it produces.
 //! - [`hotkey`]: global hotkey registration.
 //! - [`theme`]: following the Windows light/dark setting.
 //! - [`updater`]: background update checks and in-tray installation.
 
 mod app;
+mod feedback;
 mod hotkey;
 mod menu;
 mod theme;
@@ -15,9 +17,13 @@ mod updater;
 use anyhow::{Context, Result, bail};
 use tray_icon::{Icon, TrayIconEvent, menu::MenuEvent};
 use windows::{
-    Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GetMessageW, KillTimer, MSG, SetTimer, TranslateMessage, WM_HOTKEY,
-        WM_TIMER,
+    Win32::{
+        Foundation::{WAIT_FAILED, WAIT_OBJECT_0},
+        System::Threading::INFINITE,
+        UI::WindowsAndMessaging::{
+            DispatchMessageW, KillTimer, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
+            QS_ALLINPUT, SetTimer, TranslateMessage, WM_HOTKEY, WM_QUIT, WM_TIMER,
+        },
     },
     core::Error as WinError,
 };
@@ -50,61 +56,97 @@ impl Drop for Timer {
     }
 }
 
-pub fn run() -> Result<Option<std::path::PathBuf>> {
-    let Some(_instance) = platform::tray_instance(&Config::config_path()?)? else {
+fn drain_menu_events(app: &mut App) -> bool {
+    while let Ok(event) = MenuEvent::receiver().try_recv() {
+        if let Some(command) = app.menu.command(event.id())
+            && app.run_command(command)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn run(background: bool) -> Result<Option<std::path::PathBuf>> {
+    let config_path = Config::config_path()?;
+    let Some(_instance) = platform::tray_instance(&config_path)? else {
+        if !background {
+            platform::signal_running_tray(&config_path);
+        }
         return Ok(None);
     };
+    let activate_event = platform::tray_activation_event(&config_path)?;
     let executable = crate::update::ExecutableWatch::new(std::env::current_exe()?)?;
     let mut app = App::new()?;
     let timer = Timer::new()?;
+    if !background {
+        app.notify_launched();
+        app.show_menu();
+        if drain_menu_events(&mut app) {
+            return Ok(None);
+        }
+    }
     let mut message = MSG::default();
-    loop {
-        // tray-icon/muda own the hidden window. Its Windows messages and the
-        // foreground poll run on this one thread; no worker shares display state.
-        // SAFETY: message is writable for the entire call. The window filter is null.
-        let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
-        if result.0 == -1 {
+    'events: loop {
+        // tray-icon/muda own the hidden window. Its Windows messages, activation
+        // signals from a second launch, and the foreground poll all run on this
+        // one thread; no worker shares display state.
+        let handles = [activate_event.0];
+        // SAFETY: handles points to one live event handle for the duration of the wait.
+        let wait =
+            unsafe { MsgWaitForMultipleObjects(Some(&handles), false, INFINITE, QS_ALLINPUT) };
+        if wait == WAIT_FAILED {
             app.restore_on_exit()?;
             bail!(
                 "system tray message loop failed: {}",
                 WinError::from_thread()
             );
         }
-        if result.0 == 0 {
-            break;
-        }
-        // SAFETY: GetMessageW returned a message for this thread; both functions
-        // borrow it only for the duration of these calls.
-        unsafe {
-            let _ = TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-        while let Ok(event) = MenuEvent::receiver().try_recv() {
-            if let Some(command) = app.menu.command(event.id())
-                && app.run_command(command)
-            {
+        if wait == WAIT_OBJECT_0 {
+            app.refresh_display();
+            app.sync_menu();
+            app.notify_already_running();
+            app.show_menu();
+            if drain_menu_events(&mut app) {
                 return Ok(None);
             }
         }
-        // Mouse move/click events aren't needed, but drain the default channel.
-        while TrayIconEvent::receiver().try_recv().is_ok() {}
-        if message.message == WM_HOTKEY
-            && message.wParam.0 == HOTKEY_ID as usize
-            && app.run_command(Command::Toggle)
-        {
-            return Ok(None);
-        }
-        if message.message == WM_TIMER && message.hwnd.is_invalid() && message.wParam.0 == timer.0 {
-            if executable.changed() || app.updater.should_restart() {
-                // Restore first; the caller releases tray/hotkey ownership and
-                // finishes the recovery journal before starting the new image.
-                app.restore_on_exit()?;
-                return Ok(Some(executable.path));
+        // SAFETY: message is writable for PeekMessageW; TranslateMessage and
+        // DispatchMessageW borrow it only for the duration of these calls.
+        while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+            if message.message == WM_QUIT {
+                break 'events;
             }
-            app.tick();
-            if app.updater.should_restart() {
-                app.restore_on_exit()?;
-                return Ok(Some(executable.path));
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            if drain_menu_events(&mut app) {
+                return Ok(None);
+            }
+            // Mouse move/click events aren't needed, but drain the default channel.
+            while TrayIconEvent::receiver().try_recv().is_ok() {}
+            if message.message == WM_HOTKEY
+                && message.wParam.0 == HOTKEY_ID as usize
+                && app.run_command(Command::Toggle)
+            {
+                return Ok(None);
+            }
+            if message.message == WM_TIMER
+                && message.hwnd.is_invalid()
+                && message.wParam.0 == timer.0
+            {
+                if executable.changed() || app.updater.should_restart() {
+                    // Restore first; the caller releases tray/hotkey ownership and
+                    // finishes the recovery journal before starting the new image.
+                    app.restore_on_exit()?;
+                    return Ok(Some(executable.path));
+                }
+                app.tick();
+                if app.updater.should_restart() {
+                    app.restore_on_exit()?;
+                    return Ok(Some(executable.path));
+                }
             }
         }
     }

@@ -1,6 +1,9 @@
 //! Manages Vstretch's startup entry for the current Windows user.
 
-use std::{io::ErrorKind, path::Path};
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 use winreg::{
@@ -11,24 +14,69 @@ use winreg::{
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE: &str = "Vstretch";
 
-/// Apply the default once; later launches leave the user's startup choice alone.
-pub fn initialize(config: &mut crate::config::Config) -> Result<()> {
-    if config.start_with_windows.is_some() {
-        return Ok(());
+/// Extracts the executable path from a Windows Run command such as
+/// `"C:\Path\vstretch.exe" --background`, `"C:\Path\vstretch.exe"`, or `C:\Path\vstretch.exe`.
+pub(crate) fn parse_run_executable(value: &str) -> Option<&str> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
     }
-    set_enabled(true)?;
-    config.update_and_save(|next| next.start_with_windows = Some(true))
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        let path = &rest[..end];
+        (!path.is_empty()).then_some(path)
+    } else {
+        let end = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
+        let path = &trimmed[..end];
+        (!path.is_empty()).then_some(path)
+    }
+}
+
+/// Returns the executable path currently recorded in `HKCU\...\Run\Vstretch`, if any.
+pub(crate) fn registered_executable() -> Result<Option<PathBuf>> {
+    Ok(read_run_value()?
+        .as_deref()
+        .and_then(parse_run_executable)
+        .map(PathBuf::from))
+}
+
+/// Apply the default once; later launches leave the user's startup choice alone.
+/// Upgrades legacy Run entries missing `--background` and repairs entries whose
+/// target executable no longer exists on disk.
+pub fn initialize(config: &mut crate::config::Config) -> Result<()> {
+    match config.start_with_windows {
+        None => {
+            set_enabled(true)?;
+            config.update_and_save(|next| next.start_with_windows = Some(true))
+        }
+        Some(true) => {
+            if needs_upgrade_or_repair()? {
+                set_enabled(true)?;
+            }
+            Ok(())
+        }
+        Some(false) => Ok(()),
+    }
+}
+
+fn clean_path(executable: &Path) -> Result<String> {
+    let raw = executable
+        .to_str()
+        .context("startup executable path is not valid Unicode")?;
+    let path = raw.strip_prefix(r"\\?\").unwrap_or(raw);
+    ensure!(
+        Path::new(path).is_absolute() && !path.contains('"'),
+        "invalid startup executable path"
+    );
+    Ok(path.to_owned())
+}
+
+fn legacy_command(executable: &Path) -> Result<String> {
+    Ok(format!("\"{}\"", clean_path(executable)?))
 }
 
 fn command(executable: &Path) -> Result<String> {
-    let path = executable
-        .to_str()
-        .context("startup executable path is not valid Unicode")?;
-    ensure!(
-        executable.is_absolute() && !path.contains('"'),
-        "invalid startup executable path"
-    );
-    let command = format!("\"{path}\"");
+    let command = format!("{} --background", legacy_command(executable)?);
     ensure!(
         command.encode_utf16().count() <= 260,
         "startup executable path exceeds Windows' 260-character Run limit"
@@ -36,28 +84,60 @@ fn command(executable: &Path) -> Result<String> {
     Ok(command)
 }
 
-pub fn enabled() -> Result<bool> {
-    let executable = std::env::current_exe().context("locate vstretch.exe")?;
-    let expected = command(&executable)?;
+fn read_run_value() -> Result<Option<String>> {
     let key = match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_READ) {
         Ok(key) => key,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).context("read Windows startup settings"),
     };
     match key.get_value::<String, _>(VALUE) {
-        Ok(value) => Ok(value == expected),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).context("read Vstretch startup entry"),
     }
 }
 
+fn needs_upgrade_or_repair() -> Result<bool> {
+    let Some(value) = read_run_value()? else {
+        return Ok(false);
+    };
+    let executable = std::env::current_exe().context("locate vstretch.exe")?;
+    let legacy = legacy_command(&executable)?;
+    if value.eq_ignore_ascii_case(&legacy) {
+        return Ok(true);
+    }
+    // If the recorded Run target was moved or deleted, repair it to the live executable.
+    if let Some(target) = parse_run_executable(&value)
+        && !Path::new(target).exists()
+    {
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+pub fn enabled() -> Result<bool> {
+    let executable = std::env::current_exe().context("locate vstretch.exe")?;
+    let expected = command(&executable)?;
+    let legacy = legacy_command(&executable)?;
+    Ok(matches!(
+        read_run_value()?.as_deref(),
+        Some(value) if value.eq_ignore_ascii_case(&expected) || value.eq_ignore_ascii_case(&legacy)
+    ))
+}
+
 pub fn set_enabled(enabled: bool) -> Result<()> {
+    set_enabled_for_path(
+        enabled,
+        &std::env::current_exe().context("locate vstretch.exe")?,
+    )
+}
+
+pub(crate) fn set_enabled_for_path(enabled: bool, executable: &Path) -> Result<()> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
         .create_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
         .context("open Windows startup settings")?;
     if enabled {
-        let executable = std::env::current_exe().context("locate vstretch.exe")?;
-        key.set_value(VALUE, &command(&executable)?)
+        key.set_value(VALUE, &command(executable)?)
             .context("enable Start with Windows")?;
     } else {
         match key.delete_value(VALUE) {
@@ -128,8 +208,29 @@ mod tests {
     fn quotes_startup_paths_with_spaces_and_keeps_unicode() {
         assert_eq!(
             command(Path::new(r"C:\Users\Player Name\游戏\vstretch.exe")).unwrap(),
-            "\"C:\\Users\\Player Name\\游戏\\vstretch.exe\""
+            "\"C:\\Users\\Player Name\\游戏\\vstretch.exe\" --background"
         );
+        assert_eq!(
+            command(Path::new(r"\\?\C:\Tools\vstretch.exe")).unwrap(),
+            "\"C:\\Tools\\vstretch.exe\" --background"
+        );
+    }
+
+    #[test]
+    fn parses_quoted_legacy_and_background_run_entries() {
+        assert_eq!(
+            parse_run_executable(r#""C:\Users\Player Name\vstretch.exe" --background"#),
+            Some(r"C:\Users\Player Name\vstretch.exe")
+        );
+        assert_eq!(
+            parse_run_executable(r#""C:\Users\Player Name\vstretch.exe""#),
+            Some(r"C:\Users\Player Name\vstretch.exe")
+        );
+        assert_eq!(
+            parse_run_executable(r"C:\Tools\vstretch.exe --background"),
+            Some(r"C:\Tools\vstretch.exe")
+        );
+        assert_eq!(parse_run_executable("   "), None);
     }
 
     #[test]

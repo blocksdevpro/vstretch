@@ -68,7 +68,7 @@ export default async function Home() {
 
           <section id="how-it-works" aria-labelledby="steps-title" className="border-t py-[34px] md:py-[46px]">
             <h2 id="steps-title" className="mb-2 text-center text-[clamp(1.65rem,3vw,2rem)] font-medium leading-[1.3] tracking-[-0.035em]">Set it once. Skip the settings.</h2>
-            <p className="mb-7 text-center text-xs text-muted-foreground">NVIDIA, AMD &amp; Intel GPUs · global hotkey · auto-updates in v1.4.0</p>
+            <p className="mb-7 text-center text-xs text-muted-foreground">NVIDIA, AMD &amp; Intel GPUs · 21 presets · auto-updates in v1.4.1</p>
             <div className="grid gap-3 md:grid-cols-3 md:gap-3.5">
               {steps.map((step) => <article key={step.number} className="grid grid-cols-[30px_1fr] gap-x-3 rounded-[14px] border border-[#edede5] bg-[#f5f4ef] p-[18px] md:block md:p-5">
                 <span className="row-span-2 mt-0.5 grid size-7 place-items-center rounded-full bg-[#f9e7dd] text-xs font-semibold text-[#a64432]">{step.number}</span>

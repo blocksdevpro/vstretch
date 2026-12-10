@@ -110,7 +110,7 @@ function Invoke-VstretchRequest {
     $global:VstretchInstallerFixture.Download = [byte[]](0x4D, 0x5A, 2)
     & $installer -InstallDir $installDir -NoPath
     Assert ([IO.File]::ReadAllBytes($destination)[2] -eq 2) 'Update did not replace the executable.'
-    Assert ($run.GetValue('Vstretch') -eq ('"' + $destination + '"')) 'Startup still points to the old installation.'
+    Assert ($run.GetValue('Vstretch') -eq ('"' + $destination + '" --background')) 'Startup still points to the old installation.'
     Check-Shortcut $global:VstretchInstallerFixture.Programs $destination
     Check-Shortcut $global:VstretchInstallerFixture.Desktop $destination
 
@@ -143,7 +143,15 @@ function Invoke-VstretchRequest {
     [IO.File]::WriteAllBytes($portable, $global:VstretchInstallerFixture.Download)
     & $installer -RepairExecutable $portable -RefreshExistingOnly
     Check-Shortcut $global:VstretchInstallerFixture.Desktop $destination
-    Assert ($run.GetValue('Vstretch') -eq ('"' + $destination + '"')) 'Portable update took over startup.'
+    Assert ($run.GetValue('Vstretch') -eq ('"' + $destination + '" --background')) 'Portable update took over startup.'
+    # Dead shortcut and dead Run entry (moved/deleted binary) must be repaired even with -RefreshExistingOnly.
+    $deadShortcut = $shell.CreateShortcut((Join-Path $global:VstretchInstallerFixture.Desktop 'vstretch.lnk'))
+    $deadShortcut.TargetPath = 'C:\Deleted Old Folder\vstretch.exe'; $deadShortcut.Save()
+    $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($deadShortcut)
+    $run.SetValue('Vstretch', '"C:\Deleted Old Folder\vstretch.exe"')
+    & $installer -RepairExecutable $destination -RefreshExistingOnly
+    Check-Shortcut $global:VstretchInstallerFixture.Desktop $destination
+    Assert ($run.GetValue('Vstretch') -eq ('"' + $destination + '" --background')) 'Updater did not repair a dead startup entry.'
     Remove-Item -LiteralPath (Join-Path $global:VstretchInstallerFixture.Desktop 'vstretch.lnk')
     & $installer -RepairExecutable $destination -RefreshExistingOnly
     Assert (-not (Test-Path -LiteralPath (Join-Path $global:VstretchInstallerFixture.Desktop 'vstretch.lnk'))) 'Updater recreated a deleted shortcut.'
@@ -170,7 +178,7 @@ function Invoke-VstretchRequest {
         $config = Join-Path $fixture 'tray-config.toml'
         [IO.File]::WriteAllText($config, "auto_stretch = false`nhotkey_enabled = false`nstart_with_windows = false`n[stretch]`nwidth = 1280`nheight = 960`n")
         $env:VSTRETCH_CONFIG = $config
-        $tray = Start-Process -FilePath $trayPath -WindowStyle Hidden -PassThru
+        $tray = Start-Process -FilePath $trayPath -ArgumentList '--background' -WindowStyle Hidden -PassThru
         $ownedProcesses += $tray.Id
         Start-Sleep -Seconds 2
         Assert (-not $tray.HasExited) 'Isolated tray did not start.'

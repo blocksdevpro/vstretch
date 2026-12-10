@@ -288,7 +288,25 @@ pub fn saved_mode() -> Result<Mode> {
         unsafe { EnumDisplaySettingsW(None, ENUM_REGISTRY_SETTINGS, &mut devmode) }.as_bool(),
         "could not read the saved Windows display mode"
     );
-    Ok(mode_from_devmode(&devmode))
+    let mode = mode_from_devmode(&devmode);
+    if mode.width > 0 && mode.height > 0 && mode.refresh > 0 {
+        return Ok(mode);
+    }
+    if let Ok(name) = primary_display_name() {
+        let mut named = empty_devmode();
+        // SAFETY: name is nul-terminated and dmSize describes the writable buffer.
+        if unsafe {
+            EnumDisplaySettingsW(PCWSTR(name.as_ptr()), ENUM_REGISTRY_SETTINGS, &mut named)
+        }
+        .as_bool()
+        {
+            let named_mode = mode_from_devmode(&named);
+            if named_mode.width > 0 && named_mode.height > 0 && named_mode.refresh > 0 {
+                return Ok(named_mode);
+            }
+        }
+    }
+    Ok(mode)
 }
 
 fn current_devmode() -> Result<DEVMODEW> {
@@ -1377,7 +1395,11 @@ mod tests {
         assert_eq!(snapshot.mode, current_mode()?);
         assert!(snapshot.scaling.is_none_or(|value| value <= 2));
         let saved = saved_mode()?;
-        assert!(saved.width > 0 && saved.height > 0 && saved.refresh > 0);
+        // Windows can report 0x0@0 when no explicit registry mode is stored yet.
+        assert!(
+            (saved.width == 0 && saved.height == 0 && saved.refresh == 0)
+                || (saved.width > 0 && saved.height > 0 && saved.refresh > 0)
+        );
         Ok(())
     }
 

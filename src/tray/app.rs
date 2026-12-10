@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
 use super::{
-    APP_LABEL,
+    APP_LABEL, feedback,
     hotkey::Hotkey,
     menu::{Command, TrayMenu},
     theme, tray_icon,
@@ -76,6 +76,26 @@ impl App {
 
     pub(super) fn sync_hotkey(&mut self) {
         self.hotkey_error = self.hotkey.sync(&self.config);
+    }
+
+    pub(super) fn notify_launched(&self) {
+        feedback::show_notification(
+            &self.icon,
+            "Vstretch is running",
+            &feedback::launch_body(&self.config),
+        );
+    }
+
+    pub(super) fn notify_already_running(&self) {
+        feedback::show_notification(
+            &self.icon,
+            "Vstretch is already running",
+            &feedback::launch_body(&self.config),
+        );
+    }
+
+    pub(super) fn show_menu(&self) {
+        feedback::show_menu(&self.icon, &self.menu);
     }
 
     pub(super) fn refresh_display(&mut self) {

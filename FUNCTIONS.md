@@ -21,46 +21,71 @@ The Windows app changes the **primary display**. The tray, terminal interface, a
 
 ## Startup and command routing
 
-Source: [main.rs](src/main.rs), [tray/mod.rs](src/tray/mod.rs), [tray/app.rs](src/tray/app.rs), and [tui/mod.rs](src/tui/mod.rs).
+Source: [main.rs](src/main.rs), [tray/mod.rs](src/tray/mod.rs), [tray/app.rs](src/tray/app.rs), [tray/feedback.rs](src/tray/feedback.rs), [tray/updater.rs](src/tray/updater.rs), and [tui/mod.rs](src/tui/mod.rs).
 
 ```mermaid
 flowchart TD
     Launch[Launch vstretch] --> Parse[Parse command-line arguments]
     Parse --> Info[Help or version: print and exit]
+    Parse --> Diagnose[--diagnose: print GPU & display report and exit]
     Parse --> Update[Check or install update: finish and exit]
     Parse --> Recover[Recover an interrupted display session]
     Recover --> Route{Requested interface}
-    Route -->|No flags| Tray[System tray and automatic polling]
+    Route -->|No flags or --background| Tray[System tray, feedback, and automatic polling]
     Route -->|--tui| TUI[Terminal interface and background update check]
     Route -->|--auto or -a| Toggle[One display toggle, or report the recovered mode]
     Tray --> Success[Successful completion]
     TUI --> Success
     Toggle --> Success
     Success --> Finish[Clear this process's recovery record]
+    Finish --> Restart{Tray requested update restart?}
+    Restart -->|Yes| Respawn[Spawn updated executable with --background]
+    Restart -->|No| Done[Exit]
 ```
 
 ### Open the tray app
 
-Entry: double-click the executable, open its Start Menu shortcut, or run `vstretch`. Functions: `main::run`, `tray::run`, and `tray::App::new`. Menu selections and the hotkey both go through `tray::App::run_command`.
+Entry: double-click the executable, open its Desktop or Start Menu shortcut, or run `vstretch`. Windows startup entries and automatic update restarts pass the hidden `--background` flag to skip launch notifications and auto-opening the menu. Functions: `main::run`, `tray::run`, `tray::App::new`, `tray::feedback`, and `tray::updater::TrayUpdater`. Menu selections and the hotkey both go through `tray::App::run_command`.
 
 ```text
-Launch without flags
+Launch without flags (or with hidden --background)
 ├─ Check for an interrupted display session and recover when eligible
 ├─ Acquire the tray instance handle for this configuration path
-│  └─ Another tray already uses it → return successfully without a second icon
-└─ Create the tray app
-   ├─ Load configuration, or save defaults when the file is missing
-   ├─ Create the icon and menu, and follow the Windows application theme
-   ├─ Register the configured global hotkey
-   ├─ Read current display, panel signal, and effective native mode
-   ├─ Apply the first-launch Windows startup preference
-   └─ Enter the Windows message loop
-      ├─ Menu selection → handle the selected command
-      ├─ Global hotkey → handle Toggle
-      └─ Every 750 ms → reload settings, refresh observations, and run auto-stretch
+│  └─ Another tray already uses it
+│     ├─ Manual launch → platform::signal_running_tray wakes the existing tray to show feedback & open its menu
+│     └─ Return successfully without a second icon
+├─ Create tray_activation_event and ExecutableWatch for the running executable
+├─ Create the tray app
+│  ├─ Load configuration, or pick presets::best_default_stretch and save defaults when missing
+│  ├─ Create the icon and menu (marking unsupported presets "(n/a)"), and follow the Windows application theme
+│  ├─ Register the configured global hotkey
+│  ├─ Read current display, panel signal, and effective native mode
+│  ├─ Apply the first-launch Windows startup preference and upgrade/repair legacy or dead startup entries
+│  └─ Start the background startup update check (TrayUpdater::new)
+├─ Manual launch (!background) → show silent native tray notification and open the tray menu
+└─ Enter the MsgWaitForMultipleObjects + PeekMessageW loop
+   ├─ Activation event signaled → refresh display, show "already running" notification, and open the tray menu
+   ├─ Menu selection → handle the selected command (modes, presets, settings, CheckUpdate, or Exit)
+   ├─ Global hotkey → handle Toggle
+   └─ Every 750 ms
+      ├─ ExecutableWatch::changed or TrayUpdater::should_restart → restore owned desktop and exit with restart path
+      └─ Reload settings, poll TrayUpdater, handle wake restore, refresh observations, and run auto-stretch
 ```
 
-Startup and hotkey failures can appear in the tray status while the app remains usable. A configuration load or tray creation failure ends startup.
+Startup and hotkey failures can appear in the tray status while the app remains usable. A configuration load or tray creation failure ends startup. When the tray exits with a restart path after an update, `main::run` finishes the recovery journal and spawns the updated executable with `--background`.
+
+### Inspect GPU and display diagnostics
+
+Entry: `vstretch --diagnose`. Functions: `main::run`, `display::diagnose`, and `display::primary_adapter`.
+
+```text
+Launch --diagnose
+├─ Load config if present, otherwise fall back to Config::default
+├─ Query primary GPU adapter vendor (AMD, Intel, NVIDIA, Microsoft) and active/EDID/raw display modes
+├─ Read CCD active path, scaling, rotation, preferred mode, and GDI scaling state
+├─ Run non-destructive CDS_TEST checks across all 21 built-in stretch presets
+└─ Print the formatted diagnostics report and exit before display recovery
+```
 
 ### Open the terminal interface
 
@@ -83,7 +108,7 @@ The TUI starts on Home. Automatic game detection and the global hotkey belong to
 Entry: `--help`, `-h`, `--version`, or `-V`. Owner: `main::main` and Clap's `Cli` parser.
 
 ```text
-Launch with arguments
+Launch with arguments (other than lone --background)
 └─ Try to attach to the parent console
    └─ Parse arguments
       ├─ Help → print usage and exit
@@ -92,7 +117,7 @@ Launch with arguments
       └─ Valid action → continue to its execution flow
 ```
 
-Help and version stop before recovery or configuration loading. `--tui`, `--auto`, `--check-update`, and `--update` are mutually exclusive.
+Help, version, `--diagnose`, and update commands stop before recovery. `--tui`, `--auto`, `--diagnose`, `--check-update`, `--update`, and `--background` are mutually exclusive. `--background` never attaches a console window.
 
 ## Manual display actions
 
@@ -120,9 +145,9 @@ Entries: tray **Stretch**, or TUI action `2` / **Apply stretch**. Handlers: `Com
 ```text
 Choose Stretch
 ├─ Read the saved stretch width and height
-├─ Choose refresh: explicit stretch Hz, otherwise panel → native → 60 Hz
+├─ Resolve target refresh via display::resolve_stretch_mode (explicit stretch Hz or panel → native → 60 Hz, adapted to driver-enumerated modes)
 ├─ Request full-screen stretch scaling through display::apply_stretch
-└─ Apply through the recovery journal and update the interface
+└─ Apply through the recovery journal and update the interface with the actual resulting mode
 ```
 
 The tray requires a known native restore target before allowing Stretch. The TUI's Stretch action can use the refresh fallback without a resolved native mode.
@@ -182,7 +207,7 @@ Choose a preset
    └─ Show success and return Home; the display mode stays as it was
 ```
 
-Saving happens before applying a new tray preset. If the display change fails, the new preset remains saved. Tray Native and Stretch checkmarks describe the actual display; preset checkmarks describe the saved choice. A Custom preset row is added at startup when the saved size is outside the built-in list; timer reloads do not rebuild that list.
+Saving happens before applying a new tray preset. If the display change fails, the new preset remains saved. Tray Native and Stretch checkmarks describe the actual display; preset checkmarks describe the saved choice. `POPULAR_STRETCH` provides 21 built-in presets; resolutions absent from the GPU driver's enumerated modes are marked `(n/a)` in the tray menu and dimmed as `n/a` in the TUI. A Custom preset row is added at startup when the saved size is outside the built-in list; timer reloads do not rebuild that list.
 
 ### Set or clear the native override
 
@@ -219,7 +244,7 @@ An interface loads configuration
 
 `Config::load_or_init` creates defaults only for a missing file. Malformed files remain intact. Legacy migration attempts to save the new format; a failed migration write still permits use of valid parsed settings. Invalid edits during tray polling leave the last valid settings in use and set a status error. A later successful read does not itself clear an earlier status error.
 
-Defaults are 1440×1080 Stretch with panel refresh, automatic Native, auto-stretch enabled, Alt+Tab restoration disabled, and the enabled `Ctrl+Alt+S` hotkey. The startup preference begins unset until the first tray launch.
+Defaults pick `1440×1080` Stretch when supported—or fall back via `presets::best_default_stretch` to the best supported preset on monitors without `1440×1080` in EDID—with panel refresh, automatic Native, auto-stretch enabled, Alt+Tab restoration disabled, and the enabled `Ctrl+Alt+S` hotkey. The startup preference begins unset until the first tray launch.
 
 ```text
 An action saves settings
@@ -351,18 +376,18 @@ The parser accepts Ctrl, Alt, Shift, and Win aliases with exactly one main key a
 Entry: tray **Settings → Start with Windows**. Handler: `Command::Startup`. Source: [startup.rs](src/startup.rs).
 
 ```text
-First tray launch with startup preference unset
-├─ Write a quoted path to the current executable in the current user's Run key
-└─ Save start_with_windows = true
+Tray launch startup initialization (startup::initialize)
+├─ Preference unset → write `"<path>" --background` in the current user's Run key and save start_with_windows = true
+└─ Preference true → upgrade a legacy `"<path>"` entry for this executable to `"<path>" --background`, or repair a dead Run entry whose target no longer exists
 
 Toggle Start with Windows
-├─ Read whether the Run entry matches this executable's quoted path
+├─ Read whether the Run entry points to this executable (case-insensitive via parse_run_executable)
 ├─ Save the opposite choice in configuration
-├─ Write or remove the Vstretch Run entry
+├─ Write `"<path>" --background` or remove the Vstretch Run entry
 └─ Re-read the registry to update the menu checkmark
 ```
 
-The key is `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Vstretch`. Subsequent launches skip first-launch initialization when the preference is set. Editing `start_with_windows` alone does not write the registry entry. If the registry write fails after saving a menu choice, the preference is saved but the menu reflects the actual registry state.
+The key is `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Vstretch`. Paths have any verbatim `\\?\` prefix stripped before writing. Turning off startup sets `start_with_windows = false`, which subsequent launches and reinstalls respect. Editing `start_with_windows` alone does not write the registry entry unless the tray initializes or repairs a dead/legacy entry. If the registry write fails after saving a menu choice, the preference is saved but the menu reflects the actual registry state.
 
 ### Follow the Windows menu theme
 
@@ -425,6 +450,8 @@ Entry: tray **Exit**. Handler: `Command::Exit`, through `tray::App::restore_on_e
 
 ```text
 Choose Exit
+├─ In-tray update installation running (TrayUpdater::is_installing)?
+│  └─ Yes → show a waiting notice and keep the tray open until installation finishes
 ├─ Does the automatic session still own the exact currently applied mode?
 │  ├─ Yes → restore its captured desktop and reset the automatic state
 │  │  └─ Restore fails → show error and keep the tray running
@@ -437,11 +464,11 @@ Manual mode choices and externally replaced modes survive Exit. A normal Windows
 
 ## Updates
 
-Source: [update.rs](src/update.rs), [main.rs](src/main.rs), and `UpdateState` in [tui/app.rs](src/tui/app.rs).
+Source: [update.rs](src/update.rs), [tray/updater.rs](src/tray/updater.rs), [tray/app.rs](src/tray/app.rs), [main.rs](src/main.rs), and `UpdateState` in [tui/app.rs](src/tui/app.rs).
 
 ### Check for an update
 
-Entries: `vstretch --check-update`, automatic TUI startup check, or TUI `u` when Current or Failed.
+Entries: `vstretch --check-update`, automatic tray startup + hourly background checks (`TrayUpdater`), tray **Check for updates** (`Command::CheckUpdate`), automatic TUI startup check, or TUI `u` when Current or Failed.
 
 ```text
 update::check
@@ -451,10 +478,32 @@ update::check
 ├─ Validate the vstretch.exe asset URL, size, and SHA-256 metadata
 └─ Return available release, no newer release, or an error
    ├─ CLI → print availability/current version; errors go to stderr
+   ├─ Tray → background checks update menu label to "Install update" silently; manual checks show a dialog or confirmation prompt
    └─ TUI worker result → poll_update sets Available, Current, or Failed banner
 ```
 
-The CLI update branches finish before display recovery and configuration loading. A TUI check failure leaves the interface usable, with `u` available to retry.
+The CLI update branches finish before display recovery and configuration loading. Background tray checks run on startup and every hour without interrupting active games; offline errors stay silent until checked manually. A TUI check failure leaves the interface usable, with `u` available to retry.
+
+### Check or install an update from the tray
+
+Entry: tray **Check for updates** / **Install update** (`Command::CheckUpdate`), or automatic startup/hourly checks in `TrayUpdater`.
+
+```text
+Click Check for updates / Install update
+├─ Update already available → ask confirmation via platform::confirm
+│  └─ Confirmed → TrayUpdater::install_release runs update::install on a background thread
+│     ├─ Exit is blocked while installing
+│     ├─ Success → TrayUpdater::should_restart becomes true
+│     │  └─ Next timer tick restores any owned automatic mode, exits the loop, clears recovery, and spawns the new executable with --background
+│     └─ Failure → show error dialog and allow retry
+├─ Idle or failed → TrayUpdater::check_now starts a manual background check
+│  ├─ Newer release found → prompt confirmation to install
+│  ├─ Already up to date → show info dialog
+│  └─ Check failed → show error dialog
+└─ Already checking or installing → ignore extra clicks
+```
+
+If an external CLI `--update` or PowerShell installer replaces the running executable, `ExecutableWatch::changed` triggers the same automatic restore-and-restart flow on the tray's next tick.
 
 ### Install an update from the CLI
 
@@ -467,12 +516,15 @@ Check for a newer stable release
 └─ Available → update::install
    ├─ Download with a 120-second request timeout
    ├─ Verify declared size, SHA-256, and the Windows MZ header
-   ├─ Stage the verified executable and back up the current executable
+   ├─ Acquire the directory installation lock and clean old .vstretch-old-*.exe backups
+   ├─ Stage the verified executable beside the target with a closed handle before self_replace
    ├─ Replace the executable; recover the backup if replacement removed the original
-   └─ Print success and ask the user to reopen vstretch
+   ├─ Refresh existing Desktop/Start Menu shortcuts and notify Windows icon cache (refresh_integration)
+   ├─ For standard vstretch.exe binaries, sync any other linked vstretch.exe copies referenced by shortcuts, Run\Vstretch, or %LOCALAPPDATA%\vstretch\bin (sync_linked_installations)
+   └─ Print success (a running tray restarts automatically; otherwise reopen vstretch)
 ```
 
-Update installation preserves configuration and does not relaunch the app. Verification failure stops replacement. If both replacement and backup restoration fail, the error identifies the retained backup path.
+Update installation preserves configuration. Verification failure stops replacement. Non-`vstretch.exe` binary names (such as test executables or renamed portable copies) skip linked-copy syncing and keep portable isolation. If both replacement and backup restoration fail, the error identifies the retained backup path.
 
 ### Install, defer, or retry an update from the TUI
 
@@ -510,11 +562,13 @@ flowchart TD
     Restored -->|No| Applied[Save Applied record with actual mode]
 ```
 
-`display::apply_stretch` requests full-screen scaling. `display::change_mode` requests a mode without an explicit new scaling value. When the request returns to the recorded desktop, recovery supplies the captured scaling value if known.
+`display::apply_stretch` resolves a driver-compatible refresh via `display::resolve_stretch_mode` and requests full-screen scaling. `display::change_mode` requests a mode without an explicit new scaling value. When the request returns to the recorded desktop, recovery supplies the captured GDI and CCD scaling values if known.
 
-`recovery::change` keeps the original desktop snapshot across successive changes while the journal still matches the current monitor and mode. Failure to publish the Prepared record prevents the Windows call. A Windows apply or later verification/write failure leaves recovery information available.
+`recovery::change` keeps the original desktop snapshot across successive changes while the journal still matches the current monitor and mode, and returns the actual applied `Mode` (with ±1 Hz tolerance via `Mode::matches_approx` for fractional driver refresh normalization). Failure to publish the Prepared record prevents the Windows call. A Windows apply or later verification/write failure leaves recovery information available.
 
-The no-change check includes refresh and any requested scaling. Unknown reported scaling cannot prove that an explicit scaling request is already active. Ordinary changes omit `CDS_UPDATEREGISTRY`, so they leave the Windows default used after reboot intact.
+`display::apply_mode` selects driver-enumerated `DEVMODEW` entries (preserving color depth, orientation, and Intel per-scaling entries), falls back to raw adapter modes (`EDS_RAWMODE`) and driver-chosen refresh on `DISP_CHANGE_BADMODE`, retries without legacy GDI `DM_DISPLAYFIXEDOUTPUT` when AMD/Intel drivers reject it, and reinforces or restores full-screen scaling via temporary CCD `SetDisplayConfig` (`DISPLAYCONFIG_SCALING_STRETCHED`) without saving over the Windows boot default.
+
+The no-change check includes refresh and any requested scaling (accepting CCD stretched scaling when a driver omits GDI fixed-output scaling). Unknown reported scaling cannot prove that an explicit scaling request is already active. Ordinary changes omit `CDS_UPDATEREGISTRY`, so they leave the Windows default used after reboot intact.
 
 ### Restore Native and repair an older saved default
 
@@ -574,7 +628,8 @@ Source: [config/mod.rs](src/config/mod.rs) for the settings file, [config/preset
 | --- | --- |
 | `Profile::new` | Build dimensions with refresh unset. |
 | `Profile::name` | Format width and height with an `x` separator for the saved preset name. |
-| `PopularPreset::resolution_label` | Format aligned dimensions for preset list rows. |
+| `PopularPreset::resolution_label` | Format aligned dimensions for preset list rows across the 21 built-in presets. |
+| `presets::best_default_stretch` | Pick `1440×1080` when supported, or fall back to the best supported built-in stretch preset on first run. |
 | `Config::default` | Supply first-use display and preference defaults. |
 | `Config::config_path` | Resolve the default configuration path or validate an absolute override. |
 | `Config::load` / `Config::load_from_path` | Read, parse, validate, and attempt legacy migration. Missing config is an error. |
@@ -598,31 +653,35 @@ Source: [display/mod.rs](src/display/mod.rs) for modes and rules, and [display/w
 | --- | --- |
 | `Mode::label` | Format width, height, and Hz for status messages. |
 | `Mode::size_eq` | Compare width and height, ignoring refresh. |
+| `Mode::matches_approx` | Compare dimensions and allow ±1 Hz refresh tolerance for fractional driver normalization. |
 | `Mode::matches_profile` | Match dimensions and also refresh when the profile specifies it. |
-| `DesktopSnapshot::matches_settings` | Match exact mode and any requested scaling; unknown scaling cannot satisfy an explicit request. |
+| `DesktopSnapshot::matches_settings` | Match exact/approximate mode and requested GDI/CCD scaling; unknown scaling cannot satisfy an explicit request. |
 | `DisplayState::read` | Read current, panel, and effective Native modes in one poll; the tray, TUI, and `--auto` share it. |
 | `DisplayState::kind` / `native` / `stretch_refresh` | Classify the current mode, require a Native target, and choose stretch Hz from one reading. |
 | `DisplayState::apply_stretch` / `restore_native` / `toggle` | Run the Stretch, Native, and Toggle actions against that reading. |
 | `display::current_mode` | Read the active primary desktop mode through GDI. |
-| `display::saved_mode` | Read the Windows display default saved in the registry. |
-| `display::panel_mode` / `primary_display_name` | Match the primary GDI source to its active CCD target signal and read dimensions and Hz. |
-| `display::desktop_snapshot` | Capture primary monitor identity, active mode, and reported fixed-output scaling. |
-| `display::available_modes` | Enumerate, deduplicate, and sort reported modes by descending height, width, then Hz. |
+| `display::saved_mode` | Read the Windows display default saved in the registry, falling back to the named primary device when `None` returns `0x0`. |
+| `display::panel_mode` / `primary_display_name` / `resolve_panel_mode` | Match the primary GDI source to its active CCD target preferred/active mode, handling AMD/Intel Display Scaling, 90°/270° rotation, and fractional Hz. |
+| `display::primary_adapter` / `GpuVendor::detect` / `unsupported_mode_hint` | Identify the primary GPU vendor (AMD, Intel, NVIDIA, Microsoft) by PCI vendor ID or adapter name and provide vendor-specific scaling hints. |
+| `display::desktop_snapshot` | Capture primary monitor identity, active mode, GDI fixed-output scaling, and CCD scaling. |
+| `display::available_modes` | Enumerate, deduplicate, and sort reported driver modes by descending height, width, then Hz. |
+| `display::resolve_stretch_mode` | Resolve a stretch profile against enumerated driver modes, adapting to fractional Hz and per-resolution refresh caps. |
 | `display::resolve_native` / `display::native_override_mode` | Choose an override or panel signal; override Hz falls back to panel Hz, then 60. |
 | `display::stretch_refresh` | Choose panel Hz, then effective Native Hz, then 60, before an explicit stretch refresh override. |
 | `display::preferred_override_mode` | Find the native picker row for an override, preferring its specified Hz or panel Hz, then the highest match. |
 | `display::classify_mode` | Classify dimensions in order: Native, Stretch, Panel, Other; unreadable current mode is Unknown. |
 | `display::toggle_stretch` | Apply Stretch if dimensions match Native; otherwise restore Native. |
-| `display::apply_stretch` | Construct the stretch mode, request stretch scaling, and return the requested mode after success. |
+| `display::apply_stretch` | Resolve the driver-compatible stretch mode, request stretch scaling, and return the actual applied mode. |
 | `display::change_mode` | Route a temporary mode request through recovery. |
-| `display::restore_native` | Route explicit Native restoration and legacy default repair through recovery. |
-| `display::apply_mode` / `resolution_devmode` / `check_display_change` | Build the Windows request, call `ChangeDisplaySettingsExW`, and translate its result into success or a mode-specific error. |
+| `display::restore_native` | Route explicit Native restoration and legacy default repair through recovery, returning the actual restored mode. |
+| `display::apply_mode` / `select_enumerated_devmode` / `apply_ccd_scaling` / `format_display_change_error` | Apply enumerated or raw (`EDS_RAWMODE`) `DEVMODEW` settings via `ChangeDisplaySettingsExW`, handle GDI scaling/refresh fallbacks, reinforce temporary CCD stretched scaling, and format vendor-aware error messages. |
+| `display::diagnose` | Produce the non-destructive `--diagnose` GPU, CCD/EDID, scaling, and per-preset `CDS_TEST` report. |
 
 Native detection reads the panel's active output signal, rather than treating a stretched desktop size as native. Mode classification ignores refresh; recovery ownership and automatic ownership compare complete `Mode` values, including refresh.
 
-### Automatic session decisions
+### Automatic session decisions and wake recovery
 
-Source: [autostretch.rs](src/autostretch.rs). These functions plan and track actions without calling Windows.
+Source: [autostretch.rs](src/autostretch.rs) and [wake.rs](src/wake.rs). These functions plan and track actions without changing the display directly.
 
 | Function | Responsibility |
 | --- | --- |
@@ -630,8 +689,11 @@ Source: [autostretch.rs](src/autostretch.rs). These functions plan and track act
 | `AutoStretch::observe` | Update session state and request Stretch, Restore, or no action. |
 | `AutoStretch::applied` | Own a successful changed mode, or remain paused if the desktop mode was already equal. |
 | `AutoStretch::restored` | Become Ready after the session ends; otherwise pause. |
+| `AutoStretch::allows_stretch_after_wake` / `AutoStretch::reapplied` | Gate post-sleep stretch restoration and keep the original desktop restore target when reapplied. |
 | `AutoStretch::manual_choice` | Relinquish automatic ownership and pause until the session ends. |
 | `AutoStretch::restore_on_exit` | Return a restore target only when an Owned or RestoreFailed applied mode is still active. |
+| `PowerWatcher::new` / `PowerWatcher::poll` | Subscribe to Windows suspend/resume and monitor power notifications and report events since the last tick. |
+| `WakeRestore::observe` / `WakeRestore::cancel` | Track whether Stretch was active before sleep and schedule post-wake reapplication once monitors settle. |
 
 ### Recovery, ownership, and locks
 
@@ -649,31 +711,36 @@ Source: [recovery.rs](src/recovery.rs) and [platform.rs](src/platform.rs).
 | `platform::current_process_identity` / `process_created` | Identify a process by PID and creation time. |
 | `platform::process_is_alive` | Check both liveness and creation time, accounting for PID reuse. |
 | `platform::tray_instance` | Keep one tray instance per configuration path. |
+| `platform::tray_activation_event` / `platform::signal_running_tray` | Create the per-config wake event and signal an already-running tray on a second manual launch. |
 | `platform::config_file_lock` | Coordinate reads and completed file replacements for one configuration path. |
 | `platform::display_lock` | Serialize primary-display changes across tray, TUI, and external toggle processes. |
 | `mutex_name` / `named_lock` | Build configuration-specific mutex names and acquire a Windows mutex guard. |
 
 ### Windows integration and updates
 
-Sources: [platform.rs](src/platform.rs), [game.rs](src/game.rs), [startup.rs](src/startup.rs), [update.rs](src/update.rs), and [theme.rs](src/tray/theme.rs).
+Sources: [platform.rs](src/platform.rs), [game.rs](src/game.rs), [startup.rs](src/startup.rs), [update.rs](src/update.rs), [feedback.rs](src/tray/feedback.rs), [updater.rs](src/tray/updater.rs), and [theme.rs](src/tray/theme.rs).
 
 | Function | Responsibility |
 | --- | --- |
 | `game::game_activity` / `has_running_game` / `foreground_is_game` / `is_game_executable` | Detect supported process presence and foreground focus, preserving uncertainty on query failure. |
 | `platform::attach_console` / `platform::ensure_console` | Attach CLI output to the parent console or allocate a terminal for the TUI. |
-| `platform::show_error` | Display a Windows error dialog for launch or manual tray failures. |
-| `startup::initialize` | Enable startup and save the preference once when it is unset. |
-| `startup::enabled` / `command` | Compare the per-user Run entry with a valid quoted path to this executable. |
-| `startup::set_enabled` | Write or remove the per-user Run entry. |
+| `platform::show_error` / `platform::show_info` / `platform::confirm` | Display Windows error, info, and Yes/No confirmation dialogs for tray actions and updates. |
+| `startup::initialize` | Enable startup on first launch, upgrade legacy Run entries to `--background`, and repair dead Run targets. |
+| `startup::enabled` / `parse_run_executable` / `registered_executable` | Parse the per-user Run entry and compare paths case-insensitively across legacy and `--background` formats. |
+| `startup::set_enabled` / `startup::set_enabled_for_path` | Write `"<path>" --background` (without `\\?\`) or remove the per-user Run entry. |
+| `feedback::show_notification` / `feedback::show_menu` / `feedback::launch_body` | Show silent native tray notifications and open the tray popup menu on manual launch or reactivation. |
+| `TrayUpdater::new` / `check_now` / `install_release` / `poll` | Run startup, hourly, and manual background update checks and in-tray update installations. |
 | `theme::follow_system_theme` / `ThemeApi::load` / `ThemeApi::refresh` / `theme_proc` | Follow supported Windows application-theme changes for the native tray menu. |
 | `update::check` / `select_release` | Fetch release metadata and select a newer stable release with a validated asset. |
-| `update::install` / `verify_binary` | Download and verify exact size, SHA-256, and Windows executable header before staging. |
-| `replace_executable` | Back up and replace the executable, attempting recovery after a failed replacement. |
+| `update::install` / `verify_binary` / `installation_lock` | Download and verify exact size, SHA-256, and Windows MZ header before locked same-drive staging and replacement. |
+| `replace_executable` / `cleanup_old_backups` | Back up and replace the executable, attempting recovery after a failed replacement and removing old backups. |
+| `refresh_integration` / `sync_linked_installations` / `replace_other_executable` / `shortcut_targets` | Refresh existing shortcuts/icon cache and atomically update linked `vstretch.exe` copies referenced by shortcuts, `Run\Vstretch`, or `%LOCALAPPDATA%\vstretch\bin`. |
+| `ExecutableWatch::new` / `ExecutableWatch::changed` | Detect when the running tray binary has been replaced on disk so the tray can restart automatically. |
 | `client` | Build the HTTPS update client with connection and request timeouts. |
 
 ## Installation
 
-Sources: [install.ps1](install.ps1) and [install.sh](install.sh). Installation prepares the app; it does not launch the tray or apply a display mode.
+Sources: [install.ps1](install.ps1) and [install.sh](install.sh). Installation prepares the app; it does not launch a new tray or apply a display mode, though replacing an already-running tray triggers it to restart automatically with `--background`.
 
 ```text
 Run the PowerShell installer
@@ -682,11 +749,12 @@ Run the PowerShell installer
 ├─ Resolve the installation directory and acquire its exclusive installer lock
 ├─ Existing executable already has the expected hash?
 │  ├─ Yes → skip download and replacement
-│  └─ No → download to a unique file in the installation directory
+│  └─ No → download to a unique file in the installation directory (with progress UI unless -NoProgress)
 │     ├─ Verify size, hash, and MZ header
-│     └─ Replace the existing executable, or move it into a fresh destination
+│     └─ Replace the existing executable (moving a running image to .vstretch-old-*.exe), or move into a fresh destination
 ├─ Unless -NoPath → add the directory to user PATH and this session's PATH
-├─ Unless -NoShortcut → create or repair the per-user Start Menu shortcut
+├─ Unless -NoShortcut → create or repair per-user Start Menu and Desktop shortcuts (-NoDesktopShortcut skips Desktop) and notify Windows icon cache
+├─ Repoint an existing Run\Vstretch startup entry to `"<exe>" --background` (repairing dead/legacy entries while preserving startup opt-outs)
 └─ Print the install location and launch instructions; clean staging and release lock
 
 Run the shell installer
@@ -696,7 +764,7 @@ Run the shell installer
 └─ Invoke PowerShell with forwarded arguments, then remove the temporary script
 ```
 
-The default folder is `%LOCALAPPDATA%\vstretch\bin`; `-InstallDir` selects another folder. Re-running repairs PATH and the shortcut even if no download is needed. A replacement blocked by a running app reports that vstretch must be closed. The installer does not compare against the installed version, so it installs GitHub's current stable asset even if a local executable is newer.
+The default folder is `%LOCALAPPDATA%\vstretch\bin`; `-InstallDir` selects another folder. Re-running repairs PATH, both shortcuts, and any existing/dead Windows startup entry even if no download is needed, while keeping startup disabled if the user turned it off. Under `-RefreshExistingOnly` (invoked by the in-app updater), dead shortcuts and dead/legacy Run entries are repaired without hijacking another live installation. The installer does not compare against the installed version, so it installs GitHub's current stable asset even if a local executable is newer.
 
 ## Website actions
 

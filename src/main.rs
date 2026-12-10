@@ -34,31 +34,37 @@ use display::DisplayState;
 )]
 struct Cli {
     /// Open the terminal interface instead of the system tray
-    #[arg(long, conflicts_with_all = ["auto", "check_update", "update", "diagnose"])]
+    #[arg(long, conflicts_with_all = ["auto", "check_update", "update", "diagnose", "background"])]
     tui: bool,
 
     /// Toggle native ↔ stretch without opening the TUI (for hotkeys)
-    #[arg(short = 'a', long, conflicts_with_all = ["check_update", "update", "diagnose"])]
+    #[arg(short = 'a', long, conflicts_with_all = ["check_update", "update", "diagnose", "background"])]
     auto: bool,
 
     /// Print non-destructive GPU, display, and stretch preset diagnostics
-    #[arg(long, conflicts_with_all = ["check_update", "update"])]
+    #[arg(long, conflicts_with_all = ["check_update", "update", "background"])]
     diagnose: bool,
 
     /// Check GitHub for a newer stable release
-    #[arg(long, conflicts_with = "update")]
+    #[arg(long, conflicts_with_all = ["update", "background"])]
     check_update: bool,
 
     /// Download, verify, and install the latest stable release
-    #[arg(long)]
+    #[arg(long, conflicts_with = "background")]
     update: bool,
+
+    /// Start quietly in the system tray without launch feedback (used by Windows startup & updater)
+    #[arg(long, hide = true)]
+    background: bool,
 }
 
 fn main() {
     // A GUI-subsystem executable never flashes a console on double-click.
     // Attach before parsing so --help, --version, and errors still reach a terminal.
-    let has_arguments = std::env::args_os().len() > 1;
-    if has_arguments {
+    let cli_args: Vec<_> = std::env::args_os().skip(1).collect();
+    let has_cli_arguments = !cli_args.is_empty()
+        && !(cli_args.len() == 1 && cli_args[0].eq_ignore_ascii_case("--background"));
+    if has_cli_arguments {
         platform::attach_console();
     }
     let cli = Cli::parse();
@@ -69,7 +75,7 @@ fn main() {
         std::process::exit(1);
     }
     if let Err(error) = run(cli) {
-        if has_arguments {
+        if has_cli_arguments {
             eprintln!("vstretch: {error:#}");
         } else {
             platform::show_error(&format!("{error:#}"));
@@ -124,13 +130,14 @@ fn run(cli: Cli) -> Result<()> {
             tui::run()?;
             Ok(None)
         } else {
-            tray::run()
+            tray::run(cli.background)
         }
     })();
     let restart = result?;
     recovery::finish().context("finish display session")?;
     if let Some(executable) = restart {
         std::process::Command::new(executable)
+            .arg("--background")
             .spawn()
             .context("restart updated tray; open vstretch again")?;
     }
