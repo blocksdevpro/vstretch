@@ -15,13 +15,14 @@ use windows::{
         System::{
             Console::{ATTACH_PARENT_PROCESS, AllocConsole, AttachConsole, GetConsoleCP},
             Threading::{
-                CreateMutexW, GetCurrentProcess, GetProcessTimes, INFINITE, OpenProcess,
-                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ReleaseMutex,
-                WaitForSingleObject,
+                CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentProcess, GetProcessTimes,
+                INFINITE, OpenEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+                PROCESS_SYNCHRONIZE, ReleaseMutex, SetEvent, WaitForSingleObject,
             },
         },
         UI::WindowsAndMessaging::{
-            IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MessageBoxW,
+            ASFW_ANY, AllowSetForegroundWindow, IDYES, MB_ICONERROR, MB_ICONINFORMATION,
+            MB_ICONQUESTION, MB_OK, MB_YESNO, MessageBoxW,
         },
     },
     core::{Error as WinError, HRESULT, PCWSTR, w},
@@ -46,6 +47,29 @@ pub fn tray_instance(config_path: &Path) -> Result<Option<OwnedHandle>> {
     let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     let owned = OwnedHandle(handle);
     Ok(if exists { None } else { Some(owned) })
+}
+
+/// Auto-reset event signaled when a second launch asks the running tray to show itself.
+pub fn tray_activation_event(config_path: &Path) -> Result<OwnedHandle> {
+    let name = mutex_name(config_path, "Activate")?;
+    // SAFETY: name is nul-terminated and stays alive until CreateEventW returns.
+    let handle = unsafe { CreateEventW(None, false, false, PCWSTR(name.as_ptr())) }
+        .context("could not create tray activation event")?;
+    Ok(OwnedHandle(handle))
+}
+
+/// Signals an already-running tray instance for `config_path` to show its menu.
+pub fn signal_running_tray(config_path: &Path) {
+    let Ok(name) = mutex_name(config_path, "Activate") else {
+        return;
+    };
+    // Allow the existing tray process to bring its popup menu to the foreground.
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    // SAFETY: name is nul-terminated and remains valid for OpenEventW.
+    if let Ok(handle) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())) } {
+        let owned = OwnedHandle(handle);
+        let _ = unsafe { SetEvent(owned.0) };
+    }
 }
 
 fn mutex_name(config_path: &Path, purpose: &str) -> Result<Vec<u16>> {
@@ -228,5 +252,17 @@ mod tests {
         assert!(tray_instance(&path).unwrap().is_none());
         drop(first);
         assert!(tray_instance(&path).unwrap().is_some());
+    }
+
+    #[test]
+    fn signal_running_tray_sets_the_activation_event() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        let event = tray_activation_event(&path).unwrap();
+        assert_eq!(unsafe { WaitForSingleObject(event.0, 0) }, WAIT_TIMEOUT);
+        signal_running_tray(&path);
+        assert_eq!(unsafe { WaitForSingleObject(event.0, 0) }, WAIT_OBJECT_0);
+        // Auto-reset clears immediately after a successful wait.
+        assert_eq!(unsafe { WaitForSingleObject(event.0, 0) }, WAIT_TIMEOUT);
     }
 }
