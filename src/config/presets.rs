@@ -28,9 +28,21 @@ impl PopularPreset {
 /// Exactly one `common` and one `popular` tag in the whole list.
 pub const POPULAR_STRETCH: &[PopularPreset] = &[
     PopularPreset {
+        width: 2304,
+        height: 1440,
+        aspect: "16:10",
+        tag: None,
+    },
+    PopularPreset {
         width: 1920,
         height: 1440,
         aspect: "4:3",
+        tag: None,
+    },
+    PopularPreset {
+        width: 1800,
+        height: 1440,
+        aspect: "5:4",
         tag: None,
     },
     PopularPreset {
@@ -52,15 +64,51 @@ pub const POPULAR_STRETCH: &[PopularPreset] = &[
         tag: None,
     },
     PopularPreset {
+        width: 1620,
+        height: 1080,
+        aspect: "3:2",
+        tag: None,
+    },
+    PopularPreset {
+        width: 1568,
+        height: 1080,
+        aspect: "16:11",
+        tag: None,
+    },
+    PopularPreset {
         width: 1440,
         height: 1080,
         aspect: "4:3",
         tag: Some("popular"),
     },
     PopularPreset {
+        width: 1350,
+        height: 1080,
+        aspect: "5:4",
+        tag: None,
+    },
+    PopularPreset {
+        width: 1280,
+        height: 1080,
+        aspect: "32:27",
+        tag: None,
+    },
+    PopularPreset {
+        width: 1080,
+        height: 1080,
+        aspect: "1:1",
+        tag: None,
+    },
+    PopularPreset {
         width: 1680,
         height: 1050,
         aspect: "16:10",
+        tag: None,
+    },
+    PopularPreset {
+        width: 1400,
+        height: 1050,
+        aspect: "4:3",
         tag: None,
     },
     PopularPreset {
@@ -88,8 +136,20 @@ pub const POPULAR_STRETCH: &[PopularPreset] = &[
         tag: None,
     },
     PopularPreset {
+        width: 1280,
+        height: 800,
+        aspect: "16:10",
+        tag: None,
+    },
+    PopularPreset {
         width: 1024,
         height: 768,
+        aspect: "4:3",
+        tag: None,
+    },
+    PopularPreset {
+        width: 800,
+        height: 600,
         aspect: "4:3",
         tag: None,
     },
@@ -103,15 +163,25 @@ pub const POPULAR_STRETCH: &[PopularPreset] = &[
 const FIRST_RUN_PREFERENCE: &[(u32, u32)] = &[
     (1440, 1080),
     (1280, 960),
+    (1400, 1050),
     (1280, 1024),
     (1680, 1050),
     (1440, 900),
     (1152, 864),
+    (1280, 800),
     (1024, 768),
+    (800, 600),
     (1920, 1440),
+    (2304, 1440),
+    (1800, 1440),
     (1920, 1200),
     (1600, 1200),
     (1728, 1080),
+    (1620, 1080),
+    (1568, 1080),
+    (1350, 1080),
+    (1280, 1080),
+    (1080, 1080),
 ];
 
 /// Picks the best supported default stretch profile for first-run config init.
@@ -161,7 +231,55 @@ mod tests {
     fn find_popular_preset() {
         let p = PopularPreset::find("1440x1080").unwrap();
         assert_eq!((p.width, p.height), (1440, 1080));
+        assert!(PopularPreset::find("1568x1080").is_some());
+        assert!(PopularPreset::find("2304x1440").is_some());
         assert!(PopularPreset::find("9999x9999").is_none());
+    }
+
+    #[test]
+    fn popular_stretch_invariants_hold() {
+        use std::collections::HashSet;
+
+        let mut seen = HashSet::new();
+        for pair in POPULAR_STRETCH.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            assert!(
+                (a.height, a.width) > (b.height, b.width),
+                "{}x{} must come before {}x{}",
+                a.width,
+                a.height,
+                b.width,
+                b.height
+            );
+        }
+        for preset in POPULAR_STRETCH {
+            assert!(seen.insert((preset.width, preset.height)));
+            assert!(
+                preset.aspect.len() <= 5,
+                "aspect too wide: {}",
+                preset.aspect
+            );
+            assert!(
+                FIRST_RUN_PREFERENCE.contains(&(preset.width, preset.height)),
+                "missing {}x{} in FIRST_RUN_PREFERENCE",
+                preset.width,
+                preset.height
+            );
+        }
+        assert_eq!(
+            POPULAR_STRETCH
+                .iter()
+                .filter(|p| p.tag == Some("popular"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            POPULAR_STRETCH
+                .iter()
+                .filter(|p| p.tag == Some("common"))
+                .count(),
+            1
+        );
     }
 
     #[test]
