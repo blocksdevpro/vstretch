@@ -38,7 +38,7 @@ export default function Privacy() {
 
           <section aria-labelledby="privacy-website">
             <h2 id="privacy-website" className="mb-1.5 text-[17px] font-medium tracking-[-0.02em] text-foreground">This website</h2>
-            <p>These pages are static files. There is no analytics, no tracking, and no cookies. If you click a GitHub link, GitHub&apos;s own privacy policy applies from there.</p>
+            <p>These pages are static files. There is no analytics, no tracking, and no cookies. The homepage fetches the public download count from GitHub (<code className="break-all text-[13px]">api.github.com</code>) directly in your browser. GitHub&apos;s own privacy policy applies to requests to GitHub and when you click a GitHub link.</p>
           </section>
 
           <section aria-labelledby="privacy-contact">

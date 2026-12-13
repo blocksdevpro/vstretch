@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { ChevronDown, Download, PanelsTopLeft } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { DownloadCount } from "@/components/download-count";
 import { TrayPreview } from "@/components/tray-preview";
 import { CopyCommand } from "@/components/copy-command";
 import { Disclosure } from "@/components/disclosure";
@@ -113,7 +114,7 @@ export default async function Home() {
         <footer className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t py-7 text-xs text-muted-foreground">
           <Brand footer />
           <p>By <a href="https://www.blocksdev.pro/" target="_blank" rel="noopener noreferrer" className="hover:text-primary">blocksdev</a></p>
-          {release && <a href={executableUrl} title={`Total downloads across all releases, checked ${release.checkedAt}`} className="hover:text-primary">{release.totalDownloads.toLocaleString("en-US")} downloads</a>}
+          <DownloadCount href={executableUrl} initialCount={release?.totalDownloads ?? null} initialCheckedAt={release?.checkedAt ?? null} />
           <a href={`${repository}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer" className="hover:text-primary">MIT license</a>
           <a href={changelogEndpoint} className="hover:text-primary">Changelog</a>
           <a href="/privacy.html" className="hover:text-primary">Privacy</a>

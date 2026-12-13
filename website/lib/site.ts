@@ -1,5 +1,6 @@
 export const siteUrl = "https://vstretch.blocksdev.pro";
 export const repository = "https://github.com/blocksdevpro/vstretch";
+export const releasesApiUrl = "https://api.github.com/repos/blocksdevpro/vstretch/releases";
 export const downloadEndpoint = "/download";
 export const downloadUrl = `${siteUrl}/download`;
 export const installPsEndpoint = "/install.ps1";
