@@ -786,12 +786,16 @@ The preview has three presets and starts at 1440×1080 Stretch. It updates the i
 
 ### Download the executable or inspect release details
 
-Sources: [landing page](website/app/page.tsx), `Download` in [download page](website/app/download/page.tsx), and [site endpoints](website/lib/site.ts).
+Sources: [landing page](website/app/page.tsx), `DownloadCount` in [download-count.tsx](website/components/download-count.tsx), `Download` in [download page](website/app/download/page.tsx), `fetchTotalDownloads` in [release.ts](website/lib/release.ts), and [site endpoints](website/lib/site.ts).
 
 ```text
 Build the website → getLatestRelease fetches and formats stable-version metadata
-├─ Metadata available → publish version, size, asset download count, and pinned links
+├─ Metadata available → publish version, size, initial asset download count, and pinned links
 └─ Request or validation fails → use latest-release links without invented metadata
+
+Visit landing page → DownloadCount renders the build-time total, then calls fetchTotalDownloads in the browser
+├─ GitHub Releases API succeeds → update the footer count live
+└─ Request fails or times out → keep the build-time total silently
 
 Click a landing-page download button → navigate to /download
 Visit /download → load the static download page
@@ -801,7 +805,7 @@ Visit /download → load the static download page
 Click Source or SHA-256 → open the pinned source tree or GitHub release page
 ```
 
-Rebuilding refreshes the website's metadata. The desktop updater and installer independently query GitHub when run. A displayed SHA-256 is release information; the browser download flow does not verify the downloaded file itself.
+Rebuilding refreshes the website's pinned version, size, and SHA-256 metadata. The footer download count refreshes live in the visitor's browser from GitHub's public Releases API with a fallback to the build-time count. The desktop updater and installer independently query GitHub when run. A displayed SHA-256 is release information; the browser download flow does not verify the downloaded file itself.
 
 ### Copy or read the installer command
 
