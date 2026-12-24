@@ -57,7 +57,7 @@ Launch without flags (or with hidden --background)
 ├─ Create tray_activation_event and ExecutableWatch for the running executable
 ├─ Create the tray app
 │  ├─ Load configuration, or pick presets::best_default_stretch and save defaults when missing
-│  ├─ Create the icon and menu (marking unsupported presets "(n/a)"), and follow the Windows application theme
+│  ├─ Create the icon and menu (graying out unsupported presets), and follow the Windows application theme
 │  ├─ Register the configured global hotkey
 │  ├─ Read current display, panel signal, and effective native mode
 │  ├─ Apply the first-launch Windows startup preference and upgrade/repair legacy or dead startup entries
@@ -207,7 +207,7 @@ Choose a preset
    └─ Show success and return Home; the display mode stays as it was
 ```
 
-Saving happens before applying a new tray preset. If the display change fails, the new preset remains saved. Tray Native and Stretch checkmarks describe the actual display; preset checkmarks describe the saved choice. `POPULAR_STRETCH` provides 21 built-in presets; resolutions absent from the GPU driver's enumerated modes are marked `(n/a)` in the tray menu and dimmed as `n/a` in the TUI. A Custom preset row is added at startup when the saved size is outside the built-in list; timer reloads do not rebuild that list.
+Saving happens before applying a new tray preset. If the display change fails, the new preset remains saved. Tray Native and Stretch checkmarks describe the actual display; preset checkmarks describe the saved choice. `POPULAR_STRETCH` provides 21 built-in presets; resolutions absent from the GPU driver's standard and raw (`EDS_RAWMODE`) modes are grayed out in the tray menu, along with Stretch when the saved size is one of them, and dimmed as `n/a` in the TUI. The tray's status row shows only an error's first line, cut to 48 characters, so a failure can't widen the menu. A Custom preset row is added at startup when the saved size is outside the built-in list; timer reloads do not rebuild that list.
 
 ### Set or clear the native override
 

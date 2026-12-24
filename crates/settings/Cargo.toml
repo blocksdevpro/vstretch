@@ -1,0 +1,20 @@
+[package]
+name = "vstretch-settings"
+description = "The pages of vstretch's settings window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+gpui.workspace = true
+vstretch-core.workspace = true
+vstretch-ui.workspace = true
+windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
+[dev-dependencies]
+anyhow.workspace = true
+futures = { version = "0.3.34", default-features = false, features = ["std"] }
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform.workspace = true

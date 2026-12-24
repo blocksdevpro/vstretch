@@ -18,6 +18,8 @@ $global:VstretchInstallerFixture.Download = [byte[]](0x4D, 0x5A, 1)
 $global:VstretchInstallerFixture.CorruptDownload = $false
 $global:VstretchInstallerFixture.ReleaseTag = 'v9.0.0'
 $global:VstretchInstallerFixture.UserPath = 'C:\Other Tool'
+$global:VstretchInstallerFixture.Opened = @()
+$global:VstretchInstallerFixture.IconRefreshes = 0
 $shell = New-Object -ComObject WScript.Shell
 $run = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($registryPath)
 $oldConfig = $env:VSTRETCH_CONFIG
@@ -49,7 +51,7 @@ function Check-Shortcut([string]$Folder, [string]$ExpectedTarget) {
     $link = $shell.CreateShortcut((Join-Path $Folder 'vstretch.lnk'))
     try {
         Assert ($link.TargetPath -ieq $ExpectedTarget) 'Shortcut points to the wrong executable.'
-        Assert ($link.Arguments -eq '') 'Shortcut does not launch the tray.'
+        Assert ($link.Arguments -eq '') 'Shortcut does not open vstretch.'
         Assert ($link.WorkingDirectory -ieq (Split-Path -Parent $ExpectedTarget)) 'Wrong working directory.'
         Assert ($link.IconLocation -ieq "$ExpectedTarget,0") 'Shortcut icon did not refresh.'
     } finally { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
@@ -61,10 +63,14 @@ try {
     $tokens = $null; $parseErrors = $null
     $ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$parseErrors)
     Assert ($parseErrors.Count -eq 0) 'Installer has PowerShell syntax errors.'
-    $request = $ast.Find({ param($node)
-        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-VstretchRequest'
-    }, $false)
-    $source = $source.Replace($request.Extent.Text, @'
+    $functions = @{}
+    foreach ($name in @('Invoke-VstretchRequest', 'Open-Vstretch')) {
+        $functions[$name] = $ast.Find({ param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+        }, $false)
+        Assert ($null -ne $functions[$name]) "Missing installer function $name."
+    }
+    $source = $source.Replace($functions['Invoke-VstretchRequest'].Extent.Text, @'
 function Invoke-VstretchRequest {
     param($Uri, $Headers, $OutFile, $TimeoutSec, $Step, $Label, $ExpectedSize)
     Write-VstretchStatus -Step $Step -Text $Label
@@ -75,13 +81,30 @@ function Invoke-VstretchRequest {
     }
 }
 '@)
+    # Never open the fixture. Record that the installer asked, and fail if it
+    # still holds its lock, because vstretch could not update itself then.
+    $source = $source.Replace($functions['Open-Vstretch'].Extent.Text, @'
+function Open-Vstretch {
+    param([string]$Executable)
+    $free = [IO.File]::Open((Join-Path (Split-Path -Parent $Executable) '.install.lock'), 'Open', 'ReadWrite', 'None')
+    $free.Dispose()
+    $global:VstretchInstallerFixture.Opened += $Executable
+}
+'@)
     # These substitutions only redirect Windows boundaries in the test copy.
     $source = $source.Replace('[Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)', '$global:VstretchInstallerFixture.Programs')
     $source = $source.Replace('[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)', '$global:VstretchInstallerFixture.Desktop')
     $source = $source.Replace("'Software\Microsoft\Windows\CurrentVersion\Run', `$true", '$global:VstretchInstallerFixture.RegistryPath, $true')
     $source = $source.Replace("[Environment]::GetEnvironmentVariable('Path', 'User')", '$global:VstretchInstallerFixture.UserPath')
     $source = $source.Replace("[Environment]::SetEnvironmentVariable('Path', ((`$entries + `$InstallDir) -join ';'), 'User')", '$global:VstretchInstallerFixture.UserPath = (($entries + $InstallDir) -join '';'' )')
-    Assert (-not $source.Contains('[Environment]::SetEnvironmentVariable(')) 'User PATH write was not isolated.'
+    $source = $source.Replace('[Vstretch.InstallerShell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)', '$global:VstretchInstallerFixture.IconRefreshes++')
+    # Build servers may run without a desktop, where the installer opens nothing.
+    $source = $source.Replace('[Environment]::UserInteractive', '$true')
+    # Run nothing unless every one of them matched, so an edited installer can
+    # never reach this account's shortcuts, startup entry, PATH, or desktop.
+    foreach ($boundary in @('SpecialFolder]::', 'CurrentVersion\Run''', 'EnvironmentVariable(', 'UserInteractive', 'explorer.exe', '::SHChangeNotify(')) {
+        Assert (-not $source.Contains($boundary)) "Installer test is not isolated: $boundary"
+    }
     $installer = Join-Path $fixture 'install.ps1'
     [IO.File]::WriteAllText($installer, $source)
     $tokens = $null; $parseErrors = $null
@@ -98,18 +121,24 @@ function Invoke-VstretchRequest {
     Check-Shortcut $global:VstretchInstallerFixture.Programs $destination
     Check-Shortcut $global:VstretchInstallerFixture.Desktop $destination
     Assert ($null -eq $run.GetValue('Vstretch')) 'Installer enabled disabled startup.'
+    Assert ($global:VstretchInstallerFixture.Opened.Count -eq 1 -and $global:VstretchInstallerFixture.Opened[0] -ieq $destination) 'First installation did not open vstretch once.'
+    Assert ($output.Contains('Opening vstretch')) 'First installation did not say that it opens vstretch.'
+    Assert (-not $output.Contains('restarts by itself')) 'First installation talked about a restart.'
+    Assert ($global:VstretchInstallerFixture.IconRefreshes -eq 1) 'Installer did not ask Windows to reload icons.'
 
     $link = $shell.CreateShortcut((Join-Path $global:VstretchInstallerFixture.Desktop 'vstretch.lnk'))
     $link.IconLocation = 'shell32.dll,0'; $link.Arguments = '--tui'; $link.Save()
     $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($link)
     $output = (& $installer -InstallDir $installDir -NoPath 6>&1 | Out-String -Width 4096)
     Assert ($output.Contains('Already up to date, download skipped')) 'Reinstall did not report that downloading was skipped.'
+    Assert (-not $output.Contains('restarts by itself')) 'Reinstall promised a restart although nothing changed.'
     Check-Shortcut $global:VstretchInstallerFixture.Desktop $destination
 
     $run.SetValue('Vstretch', '"C:\Old App\vstretch.exe"')
     $global:VstretchInstallerFixture.Download = [byte[]](0x4D, 0x5A, 2)
-    & $installer -InstallDir $installDir -NoPath
+    $output = (& $installer -InstallDir $installDir -NoPath 6>&1 | Out-String -Width 4096)
     Assert ([IO.File]::ReadAllBytes($destination)[2] -eq 2) 'Update did not replace the executable.'
+    Assert ($output.Contains('restarts by itself')) 'Update did not say that a running vstretch restarts.'
     Assert ($run.GetValue('Vstretch') -eq ('"' + $destination + '" --background')) 'Startup still points to the old installation.'
     Check-Shortcut $global:VstretchInstallerFixture.Programs $destination
     Check-Shortcut $global:VstretchInstallerFixture.Desktop $destination
@@ -168,7 +197,13 @@ function Invoke-VstretchRequest {
     Assert (@($global:VstretchInstallerFixture.UserPath -split ';' | Where-Object { $_ -ieq $installDir }).Count -eq 1) 'User PATH is missing or duplicates the installation.'
     Assert (@($env:Path -split ';' | Where-Object { $_ -ieq $installDir }).Count -eq 1) 'Process PATH is missing or duplicates the installation.'
     Assert ($global:VstretchInstallerFixture.UserPath.Contains('C:\Other Tool')) 'Installer removed another PATH entry.'
-    Write-Host 'PASS: install, update, shortcuts, startup, PATH, portable isolation, opt-outs, checksum failure, and install lock.'
+    # Everything since the first installation was an update, a reinstall, a repair, or a failure.
+    Assert ($global:VstretchInstallerFixture.Opened.Count -eq 1) 'vstretch was opened after something other than a first installation.'
+    $quietDir = Join-Path $fixture 'Quiet App'
+    $output = (& $installer -InstallDir $quietDir -NoPath -NoShortcut -NoLaunch 6>&1 | Out-String)
+    Assert (Test-Path -LiteralPath (Join-Path $quietDir 'vstretch.exe')) 'Quiet installation failed.'
+    Assert ($global:VstretchInstallerFixture.Opened.Count -eq 1 -and -not $output.Contains('Opening vstretch')) '-NoLaunch opened vstretch.'
+    Write-Host 'PASS: install, update, shortcuts, startup, PATH, first opening, portable isolation, opt-outs, checksum failure, and install lock.'
 
     if ($TrayExecutable) {
         $trayDir = Join-Path $fixture 'Tray App'

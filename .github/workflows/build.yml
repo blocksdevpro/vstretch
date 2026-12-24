@@ -14,12 +14,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
           components: clippy, rustfmt
+      # Keeps built dependencies, not vstretch itself. GPUI alone takes minutes.
+      # Pull requests read the cache of their target branch but never add one.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Unit tests
-        run: cargo test --locked
+        run: cargo test --workspace --locked
       - name: Windows installer integration
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/install.Tests.ps1
       - name: Windows installer progress and HTTP
@@ -30,13 +36,20 @@ jobs:
           sh -n install.sh
           bash tests/install-sh.Tests.sh
       - name: Lints
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Release build
         run: cargo build --release --locked
       - name: Release CRT dependency check
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/release-imports.Tests.ps1
       - name: Smoke test
-        run: ./target/release/vstretch.exe --version
+        # PowerShell only waits for a windowed program when its output is piped.
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+            Where-Object name -eq 'vstretch' | ForEach-Object version
+          $output = (./target/release/vstretch.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $output -ne "vstretch $version") {
+            throw "Expected 'vstretch $version', got '$output' with exit code $LASTEXITCODE."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: vstretch.exe

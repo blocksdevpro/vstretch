@@ -1,1 +1,36 @@
-1 ICON "icon.ico"
+// Windows shows icon 1 for the executable, its shortcuts and the taskbar.
+// The other icons are named in src/icons.rs.
+1 ICON "app-icon.ico"
+2 ICON "tray-native-on-dark.ico"
+3 ICON "tray-native-on-light.ico"
+4 ICON "tray-stretched-on-dark.ico"
+5 ICON "tray-stretched-on-light.ico"
+6 ICON "window-on-dark.ico"
+7 ICON "window-on-light.ico"
+
+// build.rs passes the version in from Cargo.toml.
+1 VERSIONINFO
+FILEVERSION VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, 0
+PRODUCTVERSION VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, 0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "blocksdevpro"
+            VALUE "FileDescription", "vstretch"
+            VALUE "FileVersion", VERSION
+            VALUE "InternalName", "vstretch"
+            VALUE "LegalCopyright", "Copyright (c) 2026 blocksdevpro, MIT License"
+            VALUE "OriginalFilename", "vstretch.exe"
+            VALUE "ProductName", "vstretch"
+            VALUE "ProductVersion", VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

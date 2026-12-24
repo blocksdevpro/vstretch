@@ -1,0 +1,333 @@
+//! The rules, on a PC that doesn't exist.
+
+mod display;
+mod games;
+mod hotkey;
+mod settings;
+mod updates;
+
+use std::{
+    cell::{Ref, RefCell, RefMut},
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Result, ensure};
+
+use super::{Engine, Games, Keys, System};
+use crate::{
+    config::{Config, Profile},
+    display::{GpuVendor, Mode, Screen, Size},
+    engine::{Command, Notice, Snapshot, Target},
+    game::{GAMES, Game},
+    update::Release,
+};
+
+const NATIVE: Mode = mode(2560, 1440, 180);
+const WIDE: Mode = mode(1920, 1440, 180);
+const SMALL: Mode = mode(1440, 1080, 180);
+const FULL_HD: Mode = mode(1920, 1080, 180);
+/// Picked by nobody, only by someone outside.
+const OTHER: Mode = mode(1280, 720, 60);
+
+const VALORANT: &Game = &GAMES[0];
+const CS2: &Game = &GAMES[1];
+
+const NOW: Duration = Duration::ZERO;
+/// How long the fake display stays black.
+const SWITCH_TIME: Duration = Duration::from_millis(500);
+
+const fn mode(width: u32, height: u32, refresh: u32) -> Mode {
+    Mode {
+        width,
+        height,
+        refresh,
+    }
+}
+
+/// What reached Windows, in order.
+#[derive(Debug, Clone, PartialEq)]
+enum Did {
+    Publish(Arc<Snapshot>),
+    Stretch(Mode),
+    GoNative(Mode),
+    GiveBack(Mode),
+    Target(Mode),
+    Save(Config),
+    Check,
+    Install(String),
+}
+
+struct World {
+    now: Instant,
+    current: Option<Mode>,
+    panel: Option<Mode>,
+    /// Sizes and rates the driver refuses.
+    refused: Vec<Mode>,
+    /// What a refused change leaves on screen, if not what was there.
+    leaves: Option<Mode>,
+    saving_fails: bool,
+    /// Keys another app holds.
+    taken: Vec<Keys>,
+    held: Option<Keys>,
+    startup: bool,
+    startup_fails: bool,
+    did: Vec<Did>,
+}
+
+impl World {
+    fn show(&mut self, mode: Mode) -> Result<Mode> {
+        self.now += SWITCH_TIME;
+        if self.refused.contains(&mode) {
+            if let Some(leaves) = self.leaves.take() {
+                self.current = Some(leaves);
+            }
+            anyhow::bail!("the driver refused {}", mode.label());
+        }
+        self.current = Some(mode);
+        Ok(mode)
+    }
+}
+
+struct Fake(Rc<RefCell<World>>);
+
+impl System for Fake {
+    fn now(&self) -> Instant {
+        self.0.borrow().now
+    }
+
+    fn screen(&mut self) -> Screen {
+        let world = self.0.borrow();
+        Screen {
+            current: world.current,
+            panel: world.panel,
+            modes: [NATIVE, WIDE, SMALL, FULL_HD]
+                .into_iter()
+                .flat_map(|mode| [180, 144, 60].map(|refresh| Mode { refresh, ..mode }))
+                .collect(),
+            vendor: GpuVendor::Nvidia,
+        }
+    }
+
+    fn current(&mut self) -> Option<Mode> {
+        self.0.borrow().current
+    }
+
+    fn stretch(&mut self, mode: Mode) -> Result<Mode> {
+        let mut world = self.0.borrow_mut();
+        world.did.push(Did::Stretch(mode));
+        world.show(mode)
+    }
+
+    fn go_native(&mut self, native: Mode, _stretch: &Profile) -> Result<Mode> {
+        let mut world = self.0.borrow_mut();
+        world.did.push(Did::GoNative(native));
+        world.show(native)
+    }
+
+    fn give_back(&mut self, mode: Mode) -> Result<Mode> {
+        let mut world = self.0.borrow_mut();
+        world.did.push(Did::GiveBack(mode));
+        world.show(mode)
+    }
+
+    fn set_restore_target(&mut self, native: Mode) -> Result<()> {
+        self.0.borrow_mut().did.push(Did::Target(native));
+        Ok(())
+    }
+
+    fn save(&mut self, config: &Config) -> Result<()> {
+        let mut world = self.0.borrow_mut();
+        ensure!(!world.saving_fails, "the disk is full");
+        world.did.push(Did::Save(config.clone()));
+        Ok(())
+    }
+
+    fn set_hotkey(&mut self, keys: Option<Keys>) -> Result<()> {
+        let mut world = self.0.borrow_mut();
+        world.held = None;
+        ensure!(
+            keys.is_none_or(|keys| !world.taken.contains(&keys)),
+            "already registered"
+        );
+        world.held = keys;
+        Ok(())
+    }
+
+    fn starts_with_windows(&mut self) -> bool {
+        self.0.borrow().startup
+    }
+
+    fn set_starts_with_windows(&mut self, on: bool) -> Result<()> {
+        let mut world = self.0.borrow_mut();
+        ensure!(!world.startup_fails, "access denied");
+        world.startup = on;
+        Ok(())
+    }
+
+    fn check_for_update(&mut self) {
+        self.0.borrow_mut().did.push(Did::Check);
+    }
+
+    fn install_update(&mut self, release: Release) {
+        let version = release.version.to_string();
+        self.0.borrow_mut().did.push(Did::Install(version));
+    }
+
+    fn publish(&mut self, snapshot: Arc<Snapshot>) {
+        self.0.borrow_mut().did.push(Did::Publish(snapshot));
+    }
+}
+
+/// A PC with vstretch running and a 2560 × 1440 monitor. 1920 × 1440 is picked.
+struct Pc {
+    world: Rc<RefCell<World>>,
+    engine: Engine<Fake>,
+    latest: Arc<Snapshot>,
+}
+
+impl Pc {
+    fn new() -> Self {
+        Self::with(|_, _| {})
+    }
+
+    fn with(prepare: impl FnOnce(&mut World, &mut Config)) -> Self {
+        let mut world = World {
+            now: Instant::now(),
+            current: Some(NATIVE),
+            panel: Some(NATIVE),
+            refused: Vec::new(),
+            leaves: None,
+            saving_fails: false,
+            taken: Vec::new(),
+            held: None,
+            startup: false,
+            startup_fails: false,
+            did: Vec::new(),
+        };
+        let mut config = Config {
+            stretch: Profile::new(WIDE.width, WIDE.height),
+            start_with_windows: Some(false),
+            ..Config::default()
+        };
+        prepare(&mut world, &mut config);
+        let world = Rc::new(RefCell::new(world));
+        let mut engine = Engine::new(Fake(world.clone()), config);
+        let latest = engine.first_snapshot();
+        Self {
+            world,
+            engine,
+            latest,
+        }
+    }
+
+    fn world(&self) -> RefMut<'_, World> {
+        self.world.borrow_mut()
+    }
+
+    /// Gives a command now.
+    fn say(&mut self, command: Command) {
+        let now = self.world().now;
+        self.say_at(command, now);
+    }
+
+    fn say_at(&mut self, command: Command, sent: Instant) {
+        self.engine.command(command, sent);
+        self.check();
+    }
+
+    fn flip(&mut self) {
+        self.say(Command::Flip { delay: NOW });
+    }
+
+    fn preset(&mut self, mode: Mode) {
+        self.say(Command::Preset(mode.size()));
+    }
+
+    /// Lets time go by, with the thread waking when something is due.
+    fn pass(&mut self, time: Duration) {
+        let end = self.world().now + time;
+        while let Some(due) = self.engine.next_due().filter(|&due| due <= end) {
+            let now = self.world().now;
+            self.world().now = now.max(due);
+            self.engine.run_due();
+        }
+        // A switch on the way may have taken longer than that.
+        let now = self.world().now;
+        self.world().now = now.max(end);
+        self.check();
+    }
+
+    fn games(&mut self, running: &[&'static Game], in_front: Option<&'static Game>) {
+        let running = running.to_vec();
+        self.engine.games_changed(Games { running, in_front });
+        self.check();
+    }
+
+    fn play(&mut self, game: &'static Game) {
+        self.games(&[game], Some(game));
+    }
+
+    fn close_games(&mut self) {
+        self.games(&[], None);
+    }
+
+    /// Someone else changes the display, and Windows says so.
+    fn outside(&mut self, mode: Mode) {
+        self.world().current = Some(mode);
+        self.engine.display_changed();
+        self.check();
+    }
+
+    /// The latest snapshot always says what is on screen.
+    fn check(&mut self) {
+        let published = self.did().iter().rev().find_map(|did| match did {
+            Did::Publish(snapshot) => Some(snapshot.clone()),
+            _ => None,
+        });
+        if let Some(snapshot) = published {
+            self.latest = snapshot;
+        }
+        assert_eq!(self.latest.current, self.world.borrow().current);
+    }
+
+    fn did(&self) -> Ref<'_, Vec<Did>> {
+        Ref::map(self.world.borrow(), |world| &world.did)
+    }
+
+    /// Everything but the snapshots, since the last time this was asked.
+    fn did_to_windows(&self) -> Vec<Did> {
+        let mut world = self.world();
+        std::mem::take(&mut world.did)
+            .into_iter()
+            .filter(|did| !matches!(did, Did::Publish(_) | Did::Check))
+            .collect()
+    }
+
+    fn screen(&self) -> Option<Mode> {
+        self.world.borrow().current
+    }
+
+    fn picked(&self) -> Size {
+        self.latest.stretch_size()
+    }
+
+    fn notice(&self) -> Option<Notice> {
+        self.latest.notice
+    }
+
+    /// `switching` was already published when Windows was asked for `change`.
+    fn announced(&self, change: &Did, target: Target) -> bool {
+        let did = self.did();
+        let at = did.iter().position(|did| did == change);
+        did[..at.expect("the change never happened")]
+            .iter()
+            .rev()
+            .find_map(|did| match did {
+                Did::Publish(snapshot) => Some(snapshot.switching == Some(target)),
+                _ => None,
+            })
+            .unwrap_or(false)
+    }
+}

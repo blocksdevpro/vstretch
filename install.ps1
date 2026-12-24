@@ -5,6 +5,8 @@ param(
     [switch]$NoPath,
     [switch]$NoShortcut,
     [switch]$NoDesktopShortcut,
+    # Do not open vstretch after a first installation, useful for scripts.
+    [switch]$NoLaunch,
     # Print ordinary lines instead of animating progress, useful for logs.
     [switch]$NoProgress,
     # Used by the embedded updater. Repair existing integration without downloading.
@@ -145,7 +147,7 @@ function Sync-VstretchIntegration {
                     $shortcut.Arguments = ''
                     $shortcut.WorkingDirectory = $directory
                     $shortcut.IconLocation = "$Executable,0"
-                    $shortcut.Description = 'Vstretch - native and stretched display modes'
+                    $shortcut.Description = 'vstretch - native and stretched resolutions'
                     $shortcut.Save()
                 } finally {
                     if ($null -ne $shortcut) {
@@ -189,6 +191,14 @@ namespace Vstretch {
 '@
     }
     [Vstretch.InstallerShell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+}
+
+function Open-Vstretch {
+    param([string]$Executable)
+
+    # Explorer opens it like a double-click does: without administrator rights,
+    # even from an administrator terminal, and not tied to this terminal.
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $Executable + '"')
 }
 
 if ($RepairExecutable) {
@@ -243,6 +253,9 @@ try {
     $InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
     $null = New-Item -ItemType Directory -Path $InstallDir -Force
     $destination = Join-Path $InstallDir 'vstretch.exe'
+    # Updates stay quiet: a running vstretch notices its new file and restarts itself.
+    $firstInstall = -not (Test-Path -LiteralPath $destination)
+    $openNow = $firstInstall -and -not $NoLaunch -and [Environment]::UserInteractive
     $staged = Join-Path $InstallDir ('.vstretch-' + [Guid]::NewGuid().ToString('N') + '.exe')
     $backup = $null
     $lock = $null
@@ -322,7 +335,12 @@ try {
         Write-VstretchLine '  Installed to' DarkGray
         Write-VstretchLine "    $destination"
         Write-VstretchLine
-        Write-VstretchLine '  Open vstretch' Cyan
+        if (-not $firstInstall -and -not $alreadyInstalled) {
+            Write-VstretchLine '  If vstretch is running, it restarts by itself.'
+            Write-VstretchLine
+        }
+        $openTitle = if ($openNow) { '  Opening vstretch. To open it again' } else { '  Open vstretch' }
+        Write-VstretchLine $openTitle Cyan
         if (-not $NoPath) {
             Write-VstretchLine '    Run vstretch in this terminal.'
         }
@@ -335,7 +353,7 @@ try {
         } else {
             Write-VstretchLine '    Double-click the installed vstretch.exe.'
         }
-        Write-VstretchLine '    Click its system tray icon to switch display modes.' DarkGray
+        Write-VstretchLine '    While it runs, its icon is in the tray, beside the clock.' DarkGray
         Write-VstretchLine
     } finally {
         # A running old image may remain locked until its tray finishes restarting.
@@ -347,6 +365,13 @@ try {
         if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }
         if ($null -ne $lock) {
             $lock.Dispose()
+        }
+    }
+    if ($openNow) {
+        # The installation is complete, so a failed start is not a failed installation.
+        try { Open-Vstretch $destination } catch {
+            Write-VstretchLine '  vstretch could not be opened. Open it yourself as shown above.' Red
+            Write-VstretchLine
         }
     }
 } catch {
