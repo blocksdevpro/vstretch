@@ -137,6 +137,7 @@ impl<S: System> Engine<S> {
     /// Gives back only what a game's session changed. A stretch made by hand
     /// stays, because the new version finds it a moment later.
     fn restart(&mut self, show_window: bool) {
+        self.drop_trial();
         self.flip_at = None;
         self.switching = None;
         self.read_current();

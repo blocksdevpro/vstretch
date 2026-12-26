@@ -76,6 +76,8 @@ pub fn snapshot(native: (u32, u32), refresh: u32, offer: Offer) -> Snapshot {
         waiting: true,
         stretched_for: None,
         running: Vec::new(),
+        trial: None,
+        refused: Vec::new(),
         notice: None,
         hotkey_problem: None,
         starts_with_windows: true,

@@ -5,6 +5,8 @@
 
 use std::ffi::OsString;
 
+use vstretch_core::display::driver;
+
 pub const HELP: &str = "\
 vstretch switches Windows between native and stretched resolutions.
 
@@ -30,6 +32,9 @@ pub enum Launch {
         crashed: Option<u32>,
     },
     Flip,
+    /// The second vstretch, which tries new sizes for the first. Not for people
+    /// either. `driver::run` reads what it should do.
+    Driver(String),
     Diagnose,
     Version,
     Help,
@@ -49,6 +54,9 @@ pub fn parse(arguments: &[OsString]) -> Result<Launch, String> {
         ["--background", crashed] if crashed.starts_with(AFTER_CRASH) => Ok(Launch::Quiet {
             crashed: crashed[AFTER_CRASH.len()..].parse().ok(),
         }),
+        [task] if task.starts_with(driver::OPTION) => {
+            Ok(Launch::Driver(task[driver::OPTION.len()..].into()))
+        }
         ["--auto" | "-a"] => Ok(Launch::Flip),
         ["--diagnose"] => Ok(Launch::Diagnose),
         ["--version" | "-V"] => Ok(Launch::Version),
@@ -86,6 +94,13 @@ mod tests {
             Ok(Launch::Quiet { crashed })
         );
         assert!(launch("--after-crash=4711").is_err());
+    }
+
+    #[test]
+    fn the_second_process_gets_its_task_as_it_is() {
+        let task = Launch::Driver("try:1800x1440".into());
+        assert_eq!(launch("--driver=try:1800x1440"), Ok(task));
+        assert!(launch("--driver=undo --auto").is_err());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The rules, on a PC that doesn't exist.
 
+mod adding;
 mod display;
 mod games;
 mod hotkey;
@@ -55,6 +56,9 @@ enum Did {
     GoNative(Mode),
     GiveBack(Mode),
     Target(Mode),
+    Try(Size),
+    EndTrial(bool),
+    Remove(Mode),
     Save(Config),
     Check,
     Install(String),
@@ -70,6 +74,14 @@ struct World {
     leaves: Option<Mode>,
     /// The driver keeps the shape of the picture.
     bars: bool,
+    vendor: GpuVendor,
+    /// In the graphics driver, on top of what the monitor offers.
+    added: Vec<Mode>,
+    /// The size on trial, and the screen before it.
+    trial: Option<(Mode, Option<Mode>)>,
+    /// Ending the trial leaves the screen as it is.
+    trial_is_stuck: bool,
+    adding_fails: bool,
     /// How often everything about the display was read.
     looks: usize,
     saving_fails: bool,
@@ -111,8 +123,9 @@ impl System for Fake {
             modes: [NATIVE, WIDE, SMALL, FULL_HD]
                 .into_iter()
                 .flat_map(|mode| [180, 144, 60].map(|refresh| Mode { refresh, ..mode }))
+                .chain(world.added.iter().copied())
                 .collect(),
-            vendor: GpuVendor::Nvidia,
+            vendor: world.vendor,
         }
     }
 
@@ -143,6 +156,39 @@ impl System for Fake {
 
     fn set_restore_target(&mut self, native: Mode) -> Result<()> {
         self.0.borrow_mut().did.push(Did::Target(native));
+        Ok(())
+    }
+
+    fn try_size(&mut self, size: Size) -> Result<()> {
+        let mut world = self.0.borrow_mut();
+        world.did.push(Did::Try(size));
+        let before = world.current;
+        let mode = mode(size.width, size.height, 180);
+        world.show(mode)?;
+        world.trial = Some((mode, before));
+        Ok(())
+    }
+
+    fn end_trial(&mut self, keep: bool) -> Result<()> {
+        let mut world = self.0.borrow_mut();
+        world.did.push(Did::EndTrial(keep));
+        world.now += SWITCH_TIME;
+        let (mode, before) = world.trial.take().expect("nothing is on trial");
+        ensure!(!world.trial_is_stuck, "the second vstretch has stopped");
+        world.current = before;
+        if keep {
+            ensure!(!world.adding_fails, "the driver kept nothing");
+            world.added.push(mode);
+        }
+        Ok(())
+    }
+
+    fn remove_size(&mut self, mode: Mode) -> Result<()> {
+        let mut world = self.0.borrow_mut();
+        world.did.push(Did::Remove(mode));
+        assert_ne!(world.current, Some(mode), "it is on screen");
+        ensure!(!world.adding_fails, "the driver removed nothing");
+        world.added.retain(|added| *added != mode);
         Ok(())
     }
 
@@ -213,6 +259,11 @@ impl Pc {
             refused: Vec::new(),
             leaves: None,
             bars: false,
+            vendor: GpuVendor::Nvidia,
+            added: Vec::new(),
+            trial: None,
+            trial_is_stuck: false,
+            adding_fails: false,
             looks: 0,
             saving_fails: false,
             taken: Vec::new(),

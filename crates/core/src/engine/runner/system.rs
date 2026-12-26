@@ -7,13 +7,16 @@ use std::{
     time::Instant,
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use super::{Mail, hotkey::Hotkey};
 use crate::{
     analytics,
     config::{Config, Profile},
-    display::{self, Mode, Screen, Stretched},
+    display::{
+        self, Mode, Screen, Size, Stretched,
+        driver::{self, Trial},
+    },
     engine::{
         Event, Snapshot,
         logic::{Keys, System},
@@ -28,6 +31,8 @@ pub(super) struct Windows {
     pub(super) hotkey: Hotkey,
     pub(super) on_event: Rc<dyn Fn(Event)>,
     pub(super) background: Background,
+    /// The second vstretch that shows a new size.
+    pub(super) trial: Option<Trial>,
 }
 
 /// Runs slow things on threads of their own and mails back what came out.
@@ -87,6 +92,20 @@ impl System for Windows {
 
     fn set_restore_target(&mut self, native: Mode) -> Result<()> {
         recovery::retarget(native)
+    }
+
+    fn try_size(&mut self, size: Size) -> Result<()> {
+        self.trial = Some(Trial::start(size)?);
+        Ok(())
+    }
+
+    fn end_trial(&mut self, keep: bool) -> Result<()> {
+        let trial = self.trial.take().context("nothing is on trial")?;
+        if keep { trial.keep() } else { trial.undo() }
+    }
+
+    fn remove_size(&mut self, mode: Mode) -> Result<()> {
+        driver::remove(mode)
     }
 
     fn save(&mut self, config: &Config) -> Result<()> {

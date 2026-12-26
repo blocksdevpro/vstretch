@@ -6,7 +6,7 @@ use anyhow::Result;
 
 use crate::{
     config::{Config, Profile},
-    display::{Mode, Screen, Stretched},
+    display::{Mode, Screen, Size, Stretched},
     engine::Snapshot,
     update::Release,
 };
@@ -31,6 +31,14 @@ pub(in crate::engine) trait System {
     fn give_back(&mut self, mode: Mode) -> Result<Mode>;
     /// What a crash while stretched goes back to from now on.
     fn set_restore_target(&mut self, native: Mode) -> Result<()>;
+
+    /// Shows a size the monitor doesn't offer, without adding it yet.
+    fn try_size(&mut self, size: Size) -> Result<()>;
+    /// Goes back to the screen before [`System::try_size`]. `keep` adds the size
+    /// to the graphics driver first.
+    fn end_trial(&mut self, keep: bool) -> Result<()>;
+    /// Takes out a size that vstretch added. It isn't on screen now.
+    fn remove_size(&mut self, mode: Mode) -> Result<()>;
 
     fn save(&mut self, config: &Config) -> Result<()>;
 

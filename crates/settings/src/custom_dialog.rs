@@ -65,6 +65,10 @@ impl Render for CustomDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let verdict = self.verdict(cx);
+        let action = match verdict {
+            Verdict::Addable(..) => "Add",
+            _ => "Use",
+        };
         Dialog::new("custom-resolution", "Custom resolution")
             .on_dismiss(cx.processor(|_, (), _, cx| cx.emit(CustomDialogEvent::Cancel)))
             .child(
@@ -98,7 +102,7 @@ impl Render for CustomDialog {
                         ),
                     )
                     .child(
-                        Button::new("use", "Use")
+                        Button::new("use", action)
                             .primary()
                             .disabled(verdict.size().is_none())
                             .on_click(cx.listener(|dialog, _, _, cx| dialog.submit(cx))),

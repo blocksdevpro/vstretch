@@ -4,6 +4,7 @@
 //! The raw Windows calls live in [`win32`]. Changes go through `recovery`, which
 //! journals them first and then calls back into [`win32::apply_mode`].
 
+pub mod driver;
 mod win32;
 
 use std::{fmt, sync::Arc};

@@ -14,7 +14,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 
-pub use snapshot::{HotkeyProblem, Notice, Snapshot, Target, Update};
+pub use snapshot::{HotkeyProblem, Notice, Snapshot, Target, Trial, Update};
 
 use crate::{
     config::Config,
@@ -47,6 +47,13 @@ pub enum Command {
     Preset(Size),
     /// Remembers a custom size, then picks it like [`Command::Preset`].
     Custom(Size),
+    /// Tries a size the monitor doesn't offer. [`Snapshot::trial`] says once it
+    /// is on screen, and [`Command::KeepSize`] answers it.
+    AddSize(Size),
+    /// Adds the size on trial to the graphics driver and picks it, or goes back.
+    KeepSize(bool),
+    /// Takes a size out of the graphics driver that vstretch added.
+    RemoveSize(Size),
     /// What native means. `None` follows the monitor.
     NativeSize(Option<Size>),
     /// Only used with a size set by hand. `None` follows the monitor.

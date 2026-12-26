@@ -6,6 +6,7 @@ use super::{Engine, Notice, System, Target};
 use crate::{
     analytics::Cause,
     autostretch::{Action, GameActivity},
+    display::Mode,
     game::Game,
     wake::{self, PowerEvents, WakePlan},
 };
@@ -44,6 +45,9 @@ impl<S: System> Engine<S> {
             .in_front
             .or(self.last_game.filter(|last| games.running.contains(last)));
         self.games = games;
+        if !self.games.running.is_empty() {
+            self.end_trial(false);
+        }
         self.follow_games();
         self.settle();
     }
@@ -60,12 +64,20 @@ impl<S: System> Engine<S> {
         if !is_echo {
             self.read_screen();
         }
+        // Someone else changed the screen, so there is nothing left to judge.
+        if self
+            .trial
+            .is_some_and(|trial| self.screen.current.map(Mode::size) != Some(trial.shown.size))
+        {
+            self.end_trial(false);
+        }
         self.follow_games();
         self.settle();
     }
 
     pub(in crate::engine) fn power_changed(&mut self, events: PowerEvents) {
         self.note_power(events);
+        self.end_trial(false);
         // Windows can report one wake twice. The second must not count as a
         // look, or the display gets less time to settle.
         if self.wake.is_pending() && !events.suspended {
@@ -115,7 +127,7 @@ impl<S: System> Engine<S> {
         if self.flip_at.is_some() || self.wake.is_pending() || self.wake.is_asleep() {
             return;
         }
-        if self.leaving.is_some() || self.updates.quitting {
+        if self.leaving.is_some() || self.updates.quitting || self.trial.is_some() {
             return;
         }
         let Some(current) = self.screen.current else {

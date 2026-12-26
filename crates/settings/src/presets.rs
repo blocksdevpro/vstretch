@@ -14,8 +14,17 @@ const SLOWER_PERCENT: u32 = 90;
 #[derive(Debug, PartialEq, Eq)]
 pub struct PresetList {
     pub groups: Vec<Group>,
-    /// Sizes the monitor doesn't offer, each with the name of its shape.
-    pub missing: Vec<(Size, String)>,
+    pub missing: Vec<Missing>,
+}
+
+/// A size the monitor doesn't offer.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Missing {
+    pub size: Size,
+    /// The name of its shape, or where to add it when vstretch couldn't.
+    pub note: String,
+    /// vstretch can try to add it now.
+    pub can_add: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +37,8 @@ pub struct Group {
 pub struct Choice {
     pub size: Size,
     pub note: Option<String>,
+    /// vstretch added it, and can remove it.
+    pub added: bool,
 }
 
 impl PresetList {
@@ -42,13 +53,19 @@ impl PresetList {
         let choice = |size| Choice {
             size,
             note: note(monitor, size),
+            added: snapshot.is_added(size),
         };
 
-        // A size typed by hand, and one from an older settings file.
-        let saved = snapshot.config.custom.as_ref().map(|custom| custom.size());
-        let mut own: Vec<Size> = saved.into_iter().chain([in_use]).collect();
-        own.dedup();
-        own.retain(|&size| !is_built_in(size));
+        // A size typed by hand, those that vstretch added, and one from an older
+        // settings file.
+        let config = &snapshot.config;
+        let saved = config.custom.iter().chain(&config.added);
+        let mut own: Vec<Size> = Vec::new();
+        for size in saved.map(|saved| saved.size()).chain([in_use]) {
+            if !own.contains(&size) && !is_built_in(size) {
+                own.push(size);
+            }
+        }
 
         let mut groups = Vec::new();
         let own_listed: Vec<Size> = own.iter().copied().filter(|&size| listed(size)).collect();
@@ -75,7 +92,14 @@ impl PresetList {
             .into_iter()
             .chain(all)
             .filter(|&size| missing(size))
-            .map(|size| (size, shape(size).unwrap_or_default()))
+            .map(|size| Missing {
+                size,
+                note: match snapshot.refused.contains(&size) {
+                    true => format!("Add it in {}", graphics_program(snapshot.vendor)),
+                    false => shape(size).unwrap_or_default(),
+                },
+                can_add: snapshot.can_add(size),
+            })
             .collect();
         Self { groups, missing }
     }
@@ -83,16 +107,18 @@ impl PresetList {
     /// The title and the line under it for the closed row at the end.
     pub fn missing_text(&self, snapshot: &Snapshot) -> (String, String) {
         let program = graphics_program(snapshot.vendor);
-        match self.missing.len() {
-            1 => (
-                "1 size your monitor doesn’t offer".into(),
-                format!("Add it in {program} and it shows up above."),
-            ),
-            count => (
-                format!("{count} sizes your monitor doesn’t offer"),
-                format!("Add one in {program} and it shows up above."),
-            ),
-        }
+        let (title, one) = match self.missing.len() {
+            1 => ("1 size your monitor doesn’t offer".into(), "it"),
+            count => (format!("{count} sizes your monitor doesn’t offer"), "one"),
+        };
+        let detail = if !snapshot.adds_sizes() {
+            format!("Add {one} in {program} and it shows up above.")
+        } else if let Some(game) = snapshot.running.first() {
+            format!("Close {} to add {one}.", game.short_name)
+        } else {
+            format!("Add {one}, and see if it looks right.")
+        };
+        (title, detail)
     }
 }
 
@@ -144,7 +170,11 @@ fn note(monitor: Monitor, size: Size) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use vstretch_core::{config::Profile, display::GpuVendor};
+    use vstretch_core::{
+        config::Profile,
+        display::{GpuVendor, Mode},
+        game::GAMES,
+    };
 
     use super::*;
     use crate::fixtures::{self, OFFER_1440P};
@@ -172,7 +202,10 @@ mod tests {
     fn missing(list: &PresetList) -> Vec<String> {
         list.missing
             .iter()
-            .map(|(size, shape)| format!("{} {shape}", size.to_string().replace(X, "x")))
+            .map(|missing| {
+                let size = missing.size.to_string().replace(X, "x");
+                format!("{size} {}", missing.note)
+            })
             .collect()
     }
 
@@ -206,7 +239,7 @@ mod tests {
             list.missing_text(&snapshot),
             (
                 "9 sizes your monitor doesn’t offer".into(),
-                "Add one in NVIDIA Control Panel and it shows up above.".into()
+                "Add one, and see if it looks right.".into()
             )
         );
     }
@@ -383,9 +416,65 @@ mod tests {
             list.missing_text(&snapshot),
             (
                 "1 size your monitor doesn’t offer".into(),
-                "Add it in NVIDIA Control Panel and it shows up above.".into()
+                "Add it, and see if it looks right.".into()
             )
         );
+    }
+
+    #[test]
+    fn missing_sizes_can_be_added_on_nvidia() {
+        let mut snapshot = fixtures::snapshot((2560, 1440), 180, OFFER_1440P);
+        let new = Size::new(1800, 1440);
+        let row = |snapshot: &Snapshot| {
+            let list = PresetList::new(snapshot);
+            let row = list.missing.into_iter().find(|missing| missing.size == new);
+            let row = row.expect("not under missing");
+            (row.note, row.can_add)
+        };
+        assert_eq!(row(&snapshot), ("5:4".into(), true));
+        // Never while the screen belongs to a game.
+        snapshot.running = vec![&GAMES[1]];
+        assert_eq!(row(&snapshot), ("5:4".into(), false));
+        assert_eq!(
+            PresetList::new(&snapshot).missing_text(&snapshot).1,
+            "Close CS2 to add one."
+        );
+        snapshot.running.clear();
+        snapshot.refused = vec![new];
+        assert_eq!(
+            row(&snapshot),
+            ("Add it in NVIDIA Control Panel".into(), false)
+        );
+        snapshot.refused.clear();
+        snapshot.vendor = GpuVendor::Intel;
+        assert_eq!(row(&snapshot), ("5:4".into(), false));
+    }
+
+    #[test]
+    fn sizes_that_vstretch_added_can_be_removed() {
+        let mut snapshot = fixtures::snapshot((2560, 1440), 180, OFFER_1440P);
+        let added = [(1800, 1440), (1500, 1080), (1620, 1080)];
+        let profile = |(width, height)| Profile::new(width, height);
+        snapshot.config.added = added.map(profile).to_vec();
+        // The last one belongs to another monitor.
+        let mode = |(width, height)| Mode {
+            width,
+            height,
+            refresh: 180,
+        };
+        let offered = added[..2].iter().copied().map(mode);
+        snapshot.modes = snapshot.modes.iter().copied().chain(offered).collect();
+        let list = PresetList::new(&snapshot);
+        let removable: Vec<Size> = list
+            .groups
+            .iter()
+            .flat_map(|group| &group.choices)
+            .filter(|choice| choice.added)
+            .map(|choice| choice.size)
+            .collect();
+        assert_eq!(removable, [Size::new(1500, 1080), Size::new(1800, 1440)]);
+        assert_eq!(text(&list)[0], "Custom, looks 28% wider: 1500x1080");
+        assert!(missing(&list).contains(&"1620x1080 3:2".into()));
     }
 
     #[test]

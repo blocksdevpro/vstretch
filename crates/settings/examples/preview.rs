@@ -11,14 +11,17 @@ mod engine;
 #[path = "support/monitors.rs"]
 mod monitors;
 
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use futures::StreamExt as _;
 use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
 use vstretch_core::{
     config::Profile,
     display::{GpuVendor, Mode, Size},
-    engine::{HotkeyProblem, Notice, Snapshot, Target, Update},
+    engine::{HotkeyProblem, Notice, Snapshot, Target, Trial, Update},
     game::GAMES,
 };
 use vstretch_settings::{Model, PageName, SettingsView, WINDOW_SIZE};
@@ -41,6 +44,8 @@ States:
   custom      the custom size dialog
   own-size    stretched to a custom size
   expanded    the sizes the monitor doesn't offer
+  keep        a new size on trial, for 12 seconds
+  added       the same with that size added
   by-hand     a native size set by hand
   update      version 2.1.0 is ready
   empty       Windows lists no sizes
@@ -63,6 +68,8 @@ enum State {
     Custom,
     OwnSize,
     Expanded,
+    Keep,
+    Added,
     ByHand,
     Update,
     Empty,
@@ -85,6 +92,8 @@ impl State {
             "custom" => Self::Custom,
             "own-size" => Self::OwnSize,
             "expanded" => Self::Expanded,
+            "keep" => Self::Keep,
+            "added" => Self::Added,
             "by-hand" => Self::ByHand,
             "update" => Self::Update,
             "empty" => Self::Empty,
@@ -140,6 +149,20 @@ impl State {
                 now.current = Some(mode(1280, 768, 180));
                 now.config.stretch = Profile::new(1280, 768);
                 now.config.custom = Some(Profile::new(1280, 768));
+            }
+            Self::Keep => {
+                now.stretched = true;
+                now.trial = Some(Trial {
+                    size: Size::new(1800, 1440),
+                    ends: Instant::now() + Duration::from_secs(12),
+                });
+            }
+            Self::Added => {
+                let new = Profile::new(1800, 1440);
+                now.config.stretch = new.clone();
+                now.config.added = vec![new];
+                let modes = now.modes.iter().copied();
+                now.modes = modes.chain([mode(1800, 1440, 180)]).collect();
             }
             Self::ByHand => {
                 now.config.native = Some(Profile::new(1920, 1080));

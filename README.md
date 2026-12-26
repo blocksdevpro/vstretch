@@ -64,7 +64,12 @@ Good to know:
 
 **I can't find vstretch.** Its icon may be behind the arrow beside the clock. Or open vstretch from Start again. If it is already running, its window opens.
 
-**My size isn't in the list.** Your monitor doesn't offer it. Look at the end of the **Presets** page. Add the size as a custom resolution in NVIDIA Control Panel, AMD Software or Intel Graphics Software, and it shows up in vstretch.
+**My size isn't in the list.** Your monitor doesn't offer it. You can still add it to your graphics card's driver:
+
+- NVIDIA: open the list at the end of the **Presets** page and press **Add**, or type the size under **Custom…**. vstretch shows it for up to 15 seconds and asks if you want to keep it. Without an answer it goes back. Your monitor keeps getting its normal signal, and the graphics card does the stretching. **Remove** takes the size out again. vstretch never touches sizes you added in NVIDIA Control Panel yourself.
+- AMD and Intel: add it as a custom resolution in AMD Software or Intel Graphics Software, and it shows up in vstretch.
+
+vstretch only adds a size when you press **Add**, and never while a supported game is open. Added sizes stay in the driver when you uninstall vstretch, so press **Remove** first if you don't want them.
 
 **There are black bars.** vstretch asks Windows to fill the screen, but the graphics driver or the game can overrule it. When the driver does, vstretch says **Can’t fill the screen**.
 

@@ -4,11 +4,13 @@
 //! when to look at the clock again; [`System`] carries out what it decides.
 //!
 //! - [`switching`]: everything that changes the display because a person asked.
+//! - [`adding`]: adding sizes to the graphics driver, and removing them.
 //! - [`automatic`]: games opening and closing, and coming back from sleep.
 //! - [`settings`]: the settings file, the hotkey and starting with Windows.
 //! - [`updates`]: looking for a new version and restarting into it.
 //! - [`usage`]: noticing what goes into the anonymous usage data.
 
+mod adding;
 mod automatic;
 mod settings;
 mod switching;
@@ -34,6 +36,7 @@ use crate::{
     last_error,
     wake::{PowerEvents, WakeRestore},
 };
+use adding::OnTrial;
 pub(super) use automatic::Games;
 pub(super) use system::{Keys, System};
 use updates::Updates;
@@ -72,6 +75,11 @@ pub(super) struct Engine<S> {
     switched_at: Option<Instant>,
     notice: Option<(Notice, Instant)>,
 
+    /// A size that is on screen until someone says yes, or doesn't.
+    trial: Option<OnTrial>,
+    /// Sizes the graphics driver didn't take. Asking again wouldn't help.
+    refused: Vec<Size>,
+
     /// The window is listening for new keys, so the hotkey is released.
     recording: bool,
     hotkey_problem: Option<HotkeyProblem>,
@@ -105,6 +113,8 @@ impl<S: System> Engine<S> {
             flip_at: None,
             switched_at: None,
             notice: None,
+            trial: None,
+            refused: Vec::new(),
             recording: false,
             hotkey_problem: None,
             starts_with_windows,
@@ -140,13 +150,23 @@ impl<S: System> Engine<S> {
         }
         let switches = matches!(
             command,
-            Command::Flip { .. } | Command::Preset(_) | Command::Custom(_)
+            Command::Flip { .. }
+                | Command::Preset(_)
+                | Command::Custom(_)
+                | Command::AddSize(_)
+                | Command::RemoveSize(_)
         );
         // Clicks made while the screen was still changing must not add up.
         let too_early = self.switched_at.is_some_and(|end| sent < end);
         if switches && (self.switching.is_some() || too_early) {
             return;
         }
+        let before = self.config.clone();
+        let Some(command) = self.answer_trial(command) else {
+            self.note_changes(&before);
+            self.settle();
+            return;
+        };
         // These read or change the display too, so an announced flip goes first.
         if self.flip_at.is_some()
             && matches!(
@@ -163,11 +183,14 @@ impl<S: System> Engine<S> {
         if command != Command::Quit {
             self.quit_refused = false;
         }
-        let before = self.config.clone();
         match command {
             Command::Flip { delay, by } => self.flip(delay, Cause::By(by)),
             Command::Preset(size) => self.pick(size),
             Command::Custom(size) => self.pick_custom(size),
+            Command::AddSize(size) => self.add_size(size),
+            // Too late: the trial is over.
+            Command::KeepSize(_) => {}
+            Command::RemoveSize(size) => self.remove_size(size),
             Command::NativeSize(size) => self.set_native_size(size),
             Command::NativeRefresh(rate) => self.set_native_rate(rate),
             Command::StretchRefresh(rate) => self.set_stretch_rate(rate),
@@ -209,6 +232,7 @@ impl<S: System> Engine<S> {
             self.flip_at,
             self.wake_look,
             self.notice.map(|(_, end)| end),
+            self.trial.map(|trial| trial.shown.ends),
             self.updates.next_check(),
         ]
         .into_iter()
@@ -224,6 +248,9 @@ impl<S: System> Engine<S> {
         let is_due = |due: Option<Instant>| due.is_some_and(|due| due <= now);
         if is_due(self.notice.map(|(_, end)| end)) {
             self.notice = None;
+        }
+        if is_due(self.trial.map(|trial| trial.shown.ends)) {
+            self.end_trial(false);
         }
         if is_due(self.flip_at) {
             self.finish_flip();
@@ -277,6 +304,8 @@ impl<S: System> Engine<S> {
             waiting: self.is_waiting(),
             stretched_for: self.last_game.filter(|_| stretched),
             running: self.games.running.clone(),
+            trial: self.trial.map(|trial| trial.shown),
+            refused: self.refused.clone(),
             notice: self.notice.map(|(notice, _)| notice),
             hotkey_problem: self.hotkey_problem,
             starts_with_windows: self.starts_with_windows,

@@ -106,6 +106,8 @@ fn first_snapshot() -> Snapshot {
         waiting: true,
         stretched_for: None,
         running: Vec::new(),
+        trial: None,
+        refused: Vec::new(),
         notice: None,
         hotkey_problem: None,
         starts_with_windows: true,

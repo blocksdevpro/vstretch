@@ -9,6 +9,7 @@ mod custom_size;
 #[cfg(test)]
 #[path = "../examples/support/monitors.rs"]
 mod fixtures;
+mod keep_dialog;
 mod monitor;
 mod options;
 mod pages;
@@ -34,6 +35,7 @@ use vstretch_ui::{ActiveTheme, TITLE_BAR_HEIGHT, TitleBar, theme};
 pub use pages::PageName;
 
 use custom_dialog::{CustomDialog, CustomDialogEvent};
+use keep_dialog::KeepDialog;
 use pages::general::CopyState;
 use recorder::Recorder;
 
@@ -62,6 +64,8 @@ pub struct SettingsView {
     focus: FocusHandle,
     page: PageName,
     dialog: Option<OpenDialog>,
+    /// Open for as long as a new size is on trial.
+    keep: Option<Entity<KeepDialog>>,
     recorder: Recorder,
     /// Whether the row of sizes the monitor doesn't offer is open.
     shows_missing: bool,
@@ -92,6 +96,7 @@ impl SettingsView {
         cx.observe(&model, |view, _, cx| {
             view.settle_asked_size(cx);
             view.follow_switching(cx);
+            view.follow_trial(cx);
             cx.notify();
         })
         .detach();
@@ -108,6 +113,10 @@ impl SettingsView {
         cx.on_release(|view, cx| {
             let engine = view.engine(cx);
             view.recorder.stop(&engine);
+            // Nobody is left to say yes.
+            if view.snapshot(cx).trial.is_some() {
+                engine.send(Command::KeepSize(false));
+            }
         })
         .detach();
 
@@ -121,6 +130,7 @@ impl SettingsView {
             focus,
             page: cx.default_global::<LastPage>().0,
             dialog: None,
+            keep: None,
             recorder: Recorder::default(),
             shows_missing: false,
             asked_size: None,
@@ -129,6 +139,7 @@ impl SettingsView {
         };
         // It can open in the middle of a change.
         view.follow_switching(cx);
+        view.follow_trial(cx);
         view
     }
 
@@ -170,6 +181,16 @@ impl SettingsView {
         }
     }
 
+    /// Asks about a new size as long as it is on screen.
+    fn follow_trial(&mut self, cx: &mut Context<Self>) {
+        let trial = self.snapshot(cx).trial;
+        let asked = self.keep.as_ref().map(|dialog| dialog.read(cx).trial);
+        if asked != trial {
+            let model = self.model.clone();
+            self.keep = trial.map(|trial| cx.new(|cx| KeepDialog::new(model, trial, cx)));
+        }
+    }
+
     fn snapshot(&self, cx: &App) -> Arc<Snapshot> {
         self.model.read(cx).snapshot.clone()
     }
@@ -192,7 +213,8 @@ impl SettingsView {
     fn page_shortcut(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
-        if !modifiers.control || modifiers.alt || modifiers.platform || self.dialog.is_some() {
+        let covered = self.dialog.is_some() || self.keep.is_some();
+        if !modifiers.control || modifiers.alt || modifiers.platform || covered {
             return;
         }
         let pages = PageName::ALL;
@@ -248,7 +270,8 @@ impl Render for SettingsView {
                             .flex()
                             .child(self.render_page(&snapshot, cx)),
                     )
-                    .children(self.dialog.as_ref().map(|dialog| dialog.view.clone())),
+                    .children(self.dialog.as_ref().map(|dialog| dialog.view.clone()))
+                    .children(self.keep.clone()),
             )
     }
 }

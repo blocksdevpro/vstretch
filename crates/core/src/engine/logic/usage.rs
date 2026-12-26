@@ -103,7 +103,8 @@ impl<S: System> Engine<S> {
         let cause = self.usage.cause.take().unwrap_or(Cause::Other);
         // Windows may reset the screen while it sleeps. If the stretch comes
         // back, nothing happened.
-        if self.wake.is_pending() || self.wake.is_asleep() {
+        // Trying a size out isn't using it either.
+        if self.wake.is_pending() || self.wake.is_asleep() || self.trial.is_some() {
             return;
         }
         let is_stretched = self.is_stretched();

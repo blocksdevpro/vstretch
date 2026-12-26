@@ -1,6 +1,6 @@
 //! What the tray and the window draw.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use crate::{
     config::Config,
@@ -33,6 +33,10 @@ pub struct Snapshot {
     pub stretched_for: Option<&'static Game>,
     /// Supported games that are open.
     pub running: Vec<&'static Game>,
+    /// A new size is on screen, and someone has to say whether to keep it.
+    pub trial: Option<Trial>,
+    /// Sizes the graphics driver didn't take.
+    pub refused: Vec<Size>,
     /// Something just went wrong. Clears by itself after five seconds.
     pub notice: Option<Notice>,
     pub hotkey_problem: Option<HotkeyProblem>,
@@ -49,12 +53,23 @@ pub enum Target {
     Native,
 }
 
+/// A size the monitor doesn't offer, while it is tried out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Trial {
+    pub size: Size,
+    /// Without an answer the screen goes back then.
+    pub ends: Instant,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
     /// The monitor or its driver refused this size. The old one is kept.
     CantUse(Size),
     /// The size is on screen, but the driver left black bars around it.
     CantFill,
+    /// The graphics driver didn't take a size the monitor doesn't offer.
+    CantAdd(Size),
+    CantRemove(Size),
     CantGoNative,
     /// Windows didn't say what native is, so there is no way back.
     NativeUnknown,
@@ -90,11 +105,34 @@ impl Snapshot {
         self.config.stretch.size()
     }
 
+    /// Whether vstretch can add sizes to this graphics card's driver at all.
+    pub fn adds_sizes(&self) -> bool {
+        self.vendor == GpuVendor::Nvidia && self.panel.is_some() && !self.modes.is_empty()
+    }
+
+    /// Whether [`Command::AddSize`](super::Command::AddSize) would try this size
+    /// now. The screen never changes for that while a game is open.
+    pub fn can_add(&self, size: Size) -> bool {
+        self.adds_sizes()
+            && self.running.is_empty()
+            && !self.refused.contains(&size)
+            && !self.modes.iter().any(|mode| mode.size() == size)
+    }
+
+    /// Whether vstretch added this size, so that it can take it out again.
+    pub fn is_added(&self, size: Size) -> bool {
+        self.config.added.iter().any(|added| added.size() == size)
+            && self.modes.iter().any(|mode| mode.size() == size)
+    }
+
     /// The line under the Stretch switch, also used by the tray's tooltip. While
     /// the display is changing it still says what was there before.
     pub fn status(&self) -> String {
         if let Some(notice) = self.notice {
             return notice.text();
+        }
+        if let Some(trial) = self.trial {
+            return format!("Trying {}", trial.size);
         }
         let Some(current) = self.current else {
             return "Can’t read your screen".into();
@@ -122,6 +160,8 @@ impl Notice {
         match self {
             Self::CantUse(size) => format!("Can’t use {size}"),
             Self::CantFill => "Can’t fill the screen".into(),
+            Self::CantAdd(size) => format!("Can’t add {size}"),
+            Self::CantRemove(size) => format!("Can’t remove {size}"),
             Self::CantGoNative => "Can’t go native".into(),
             Self::NativeUnknown => "Can’t tell what native is".into(),
             Self::CantSave => "Can’t save settings".into(),
@@ -159,6 +199,8 @@ mod tests {
             waiting: true,
             stretched_for: None,
             running: Vec::new(),
+            trial: None,
+            refused: Vec::new(),
             notice: None,
             hotkey_problem: None,
             starts_with_windows: true,

@@ -174,6 +174,7 @@ pub struct ChoiceRow {
     id: ElementId,
     label: SharedString,
     note: Option<SharedString>,
+    action: Option<AnyElement>,
     chosen: bool,
     on_choose: Option<OnChange<()>>,
 }
@@ -184,6 +185,7 @@ impl ChoiceRow {
             id: id.into(),
             label: label.into(),
             note: None,
+            action: None,
             chosen,
             on_choose: None,
         }
@@ -192,6 +194,13 @@ impl ChoiceRow {
     /// Faint text before the check, such as "Only 75 Hz".
     pub fn note(mut self, note: impl Into<SharedString>) -> Self {
         self.note = Some(note.into());
+        self
+    }
+
+    /// A small button before the check. Its handler has to stop the click, or the
+    /// row takes it too.
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
         self
     }
 
@@ -217,30 +226,36 @@ impl RenderOnce for ChoiceRow {
             Toggled::False
         };
         let row = row_button(&press, Role::RadioButton, spoken, window, cx);
-        let element = Place::current()
-            .round(row)
-            .aria_toggled(toggled)
-            .h(CHOICE_HEIGHT)
-            .font_features(tabular())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(self.label),
-            )
-            .child(
-                trailing(theme).children(self.note).child(
-                    // The check's own margin hangs outside, so what is seen of
-                    // it lines up with the switches and buttons of other rows.
+        let element =
+            Place::current()
+                .round(row)
+                .aria_toggled(toggled)
+                .h(CHOICE_HEIGHT)
+                .font_features(tabular())
+                .child(
                     div()
-                        .mr(px(-2.))
-                        .child(Icon::new(IconName::Check).color(theme.text.opacity(shown))),
-                ),
-            )
-            .when_some(self.on_choose, |this, handler| {
-                this.on_click(move |_, window, cx| handler((), window, cx))
-            });
+                        .flex_1()
+                        .min_w_0()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(self.label),
+                )
+                .child(
+                    trailing(theme)
+                        .children(self.note)
+                        .children(self.action.map(|action| {
+                            div().debug_selector(|| "row-action".into()).child(action)
+                        }))
+                        .child(
+                            // The check's own margin hangs outside, so what is seen of
+                            // it lines up with the switches and buttons of other rows.
+                            div()
+                                .mr(px(-2.))
+                                .child(Icon::new(IconName::Check).color(theme.text.opacity(shown))),
+                        ),
+                )
+                .when_some(self.on_choose, |this, handler| {
+                    this.on_click(move |_, window, cx| handler((), window, cx))
+                });
         press.watch(Ring::Inside, element)
     }
 }
@@ -265,16 +280,22 @@ fn row_button(
         .bg(fill)
 }
 
-/// A row that opens to show more rows below it, dimmed and not clickable.
+/// A row that opens to show more rows below it. Those are dimmed, and only their
+/// buttons can be clicked.
 #[derive(IntoElement)]
 pub struct Expander {
     id: ElementId,
     title: SharedString,
     detail: SharedString,
     open: bool,
-    /// Each a label and what stands at its right.
-    items: Vec<(SharedString, SharedString)>,
+    items: Vec<Item>,
     on_toggle: Option<OnChange<bool>>,
+}
+
+struct Item {
+    label: SharedString,
+    value: SharedString,
+    action: Option<AnyElement>,
 }
 
 impl Expander {
@@ -295,7 +316,19 @@ impl Expander {
     }
 
     pub fn item(mut self, label: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
-        self.items.push((label.into(), value.into()));
+        self.items.push(Item {
+            label: label.into(),
+            value: value.into(),
+            action: None,
+        });
+        self
+    }
+
+    /// Puts a button at the end of the last item.
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        if let Some(item) = self.items.last_mut() {
+            item.action = Some(action.into_any_element());
+        }
         self
     }
 
@@ -333,7 +366,7 @@ impl RenderOnce for Expander {
             .when_some(self.on_toggle, |this, handler| {
                 this.on_click(move |_, window, cx| handler(!open, window, cx))
             });
-        let items = self.items.into_iter().map(|(label, value)| {
+        let items = self.items.into_iter().map(|item| {
             div()
                 .relative()
                 .h(CHOICE_HEIGHT)
@@ -343,8 +376,14 @@ impl RenderOnce for Expander {
                 .gap_4()
                 .type_size(BODY)
                 .text_color(theme.faint)
-                .child(div().flex_1().min_w_0().child(label))
-                .child(trailing(theme).child(value))
+                .child(div().flex_1().min_w_0().child(item.label))
+                .child(
+                    trailing(theme).child(item.value).children(
+                        // A link has room around its word, which hangs outside.
+                        item.action
+                            .map(|action| div().ml_1().mr(px(-4.)).child(action)),
+                    ),
+                )
                 .child(line(theme))
         });
         div()

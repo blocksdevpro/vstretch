@@ -151,6 +151,7 @@ impl RenderOnce for Button {
 pub struct LinkButton {
     id: ElementId,
     label: SharedString,
+    description: Option<SharedString>,
     on_click: Option<OnClick>,
 }
 
@@ -159,8 +160,15 @@ impl LinkButton {
         Self {
             id: id.into(),
             label: label.into(),
+            description: None,
             on_click: None,
         }
+    }
+
+    /// What a screen reader says, when the label alone isn't enough.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.description = Some(label.into());
+        self
     }
 
     pub fn on_click(
@@ -178,7 +186,10 @@ impl RenderOnce for LinkButton {
         let press = Press::new(&self.id, self.on_click.is_none(), window, cx);
         let color = press.fade("text", theme.muted, theme.text, theme.text, window, cx);
         let element = press
-            .element(Role::Button, self.label.clone())
+            .element(
+                Role::Button,
+                self.description.unwrap_or_else(|| self.label.clone()),
+            )
             .flex_none()
             .px(px(4.))
             .type_size(CAPTION)

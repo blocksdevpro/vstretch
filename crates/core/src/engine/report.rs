@@ -53,6 +53,9 @@ fn settings(config: &Config, snapshot: Option<&Snapshot>) -> String {
     if let Some(custom) = &config.custom {
         parts.push(format!("custom {}", custom.name()));
     }
+    for added in &config.added {
+        parts.push(format!("added {}", size(added)));
+    }
     if let Some(snapshot) = snapshot {
         match snapshot.hotkey_problem {
             Some(HotkeyProblem::Taken) => parts.push("hotkey taken by another app".into()),

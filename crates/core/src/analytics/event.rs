@@ -114,6 +114,12 @@ impl Event {
                 Notice::CantUse(size) => {
                     json!({ "problem_name": "size_refused", "stretch_size": plain(*size) })
                 }
+                Notice::CantAdd(size) => {
+                    json!({ "problem_name": "size_not_added", "stretch_size": plain(*size) })
+                }
+                Notice::CantRemove(size) => {
+                    json!({ "problem_name": "size_not_removed", "stretch_size": plain(*size) })
+                }
                 Notice::CantFill => json!({ "problem_name": "black_bars" }),
                 Notice::CantGoNative => json!({ "problem_name": "native_refused" }),
                 Notice::NativeUnknown => json!({ "problem_name": "native_unknown" }),
