@@ -4,10 +4,10 @@ use std::fmt::Write;
 
 use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
 
-use super::{HotkeyProblem, Snapshot, last_error};
+use super::{HotkeyProblem, Snapshot};
 use crate::{
     config::{Config, Profile},
-    display,
+    display, last_error,
 };
 
 pub(super) fn write(snapshot: Option<&Snapshot>) -> String {

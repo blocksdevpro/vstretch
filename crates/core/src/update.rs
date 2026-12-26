@@ -10,14 +10,17 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use reqwest::blocking::Client;
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::https;
+
 const RELEASE_API: &str = "https://api.github.com/repos/blocksdevpro/vstretch/releases/latest";
 const DOWNLOAD_PREFIX: &str = "https://github.com/blocksdevpro/vstretch/releases/download/";
 const MAX_BINARY_SIZE: u64 = 64 * 1024 * 1024;
+/// Far more than GitHub says about one release.
+const MAX_ANSWER_SIZE: u64 = 4 * 1024 * 1024;
 
 /// A newer stable release whose download URL, size, and digest passed validation.
 #[derive(Clone, Debug)]
@@ -44,25 +47,14 @@ struct GithubAsset {
     digest: Option<String>,
 }
 
-fn client(timeout: Duration) -> Result<Client> {
-    Client::builder()
-        .user_agent(concat!("vstretch/", env!("CARGO_PKG_VERSION")))
-        .https_only(true)
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(timeout)
-        .build()
-        .context("create update client")
-}
-
 pub fn check() -> Result<Option<Release>> {
-    let response = client(Duration::from_secs(10))?
-        .get(RELEASE_API)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .context("could not reach GitHub")?
-        .error_for_status()
-        .context("GitHub update check failed")?;
-    let release = response.json().context("invalid GitHub release response")?;
+    let answer = https::get(
+        RELEASE_API,
+        "application/vnd.github+json",
+        MAX_ANSWER_SIZE,
+        Duration::from_secs(10),
+    )?;
+    let release = serde_json::from_slice(&answer).context("invalid GitHub release response")?;
     select_release(release, &Version::parse(env!("CARGO_PKG_VERSION"))?)
 }
 
@@ -109,22 +101,21 @@ fn select_release(release: GithubRelease, current: &Version) -> Result<Option<Re
 }
 
 pub fn install(release: &Release) -> Result<()> {
-    let response = client(Duration::from_secs(120))?
-        .get(&release.download_url)
-        .send()
-        .context("download update")?
-        .error_for_status()
-        .context("update download failed")?;
-    let mut bytes = Vec::new();
-    // Read one extra byte to detect a response larger than the declared asset.
-    response
-        .take(release.size + 1)
-        .read_to_end(&mut bytes)
-        .context("read update download")?;
-    install_download(&bytes, release)
+    let bytes = https::get(
+        &release.download_url,
+        "application/octet-stream",
+        release.size,
+        Duration::from_secs(120),
+    )?;
+    install_download(&bytes, release, refresh_integration)
 }
 
-fn install_download(bytes: &[u8], release: &Release) -> Result<()> {
+/// `refresh_integration` repairs shortcuts and startup, which tests must not.
+fn install_download(
+    bytes: &[u8],
+    release: &Release,
+    refresh_integration: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
     verify_binary(bytes, release)?;
     let executable =
         strip_verbatim_prefix(&std::env::current_exe().context("locate vstretch.exe")?);
@@ -522,9 +513,17 @@ pub(crate) mod tests {
             let mut release = available_release();
             release.size = bytes.len() as u64;
             release.sha256 = format!("{:x}", Sha256::digest(&bytes));
-            // Exercise verified staging, replacement, the shared install lock,
-            // and the real embedded PowerShell repair in the running child.
-            install_download(&bytes, &release).unwrap();
+            // Exercise verified staging, replacement and the shared install lock
+            // in the running child. The repair script would look for the real
+            // shortcuts and startup entry, so tests/install.Tests.ps1 covers it.
+            let mut repaired = None;
+            install_download(&bytes, &release, |executable| {
+                repaired = Some(executable.to_path_buf());
+                Ok(())
+            })
+            .unwrap();
+            let executable = strip_verbatim_prefix(&std::env::current_exe().unwrap());
+            assert_eq!(repaired, Some(executable));
             return;
         }
         let directory = tempfile::tempdir().unwrap();
@@ -558,6 +557,30 @@ pub(crate) mod tests {
                 .status
                 .success()
         );
+    }
+
+    #[test]
+    #[ignore = "asks GitHub for the latest release and downloads it"]
+    fn github_answers_through_windows_networking() {
+        let answer = https::get(
+            RELEASE_API,
+            "application/vnd.github+json",
+            MAX_ANSWER_SIZE,
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        let latest = serde_json::from_slice(&answer).unwrap();
+        let release = select_release(latest, &Version::new(0, 0, 1))
+            .unwrap()
+            .unwrap();
+        let wait = Duration::from_secs(30);
+        // GitHub sends downloads on to another server.
+        let bytes = https::get(&release.download_url, "*/*", release.size, wait).unwrap();
+        verify_binary(&bytes, &release).unwrap();
+        assert!(https::get(&release.download_url, "*/*", 10, wait).is_err());
+        let missing = format!("{DOWNLOAD_PREFIX}v0.0.0/vstretch.exe");
+        let error = https::get(&missing, "*/*", 10, wait).unwrap_err();
+        assert!(format!("{error:#}").contains("404"), "{error:#}");
     }
 
     #[test]

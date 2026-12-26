@@ -12,6 +12,8 @@ pub mod config;
 pub mod display;
 pub mod engine;
 pub mod game;
+mod https;
+mod last_error;
 pub mod platform;
 mod recovery;
 mod startup;

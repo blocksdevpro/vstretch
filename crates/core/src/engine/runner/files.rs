@@ -23,7 +23,7 @@ use windows::{
 
 use crate::{
     config::Config,
-    engine::last_error,
+    last_error,
     update::{Executable, ExecutableWatch},
 };
 

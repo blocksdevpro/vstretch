@@ -66,7 +66,7 @@ Good to know:
 
 **My size isn't in the list.** Your monitor doesn't offer it. Look at the end of the **Presets** page. Add the size as a custom resolution in NVIDIA Control Panel, AMD Software or Intel Graphics Software, and it shows up in vstretch.
 
-**There are black bars.** vstretch asks Windows to fill the screen, but the graphics driver or the game can overrule it.
+**There are black bars.** vstretch asks Windows to fill the screen, but the graphics driver or the game can overrule it. When the driver does, vstretch says **Can’t fill the screen**.
 
 - NVIDIA: in NVIDIA Control Panel, open **Adjust desktop size and position** and choose **Full-screen**.
 - AMD: in AMD Software, open **Gaming → Display**, turn on **GPU Scaling**, and set **Scaling Mode** to **Full Panel**.

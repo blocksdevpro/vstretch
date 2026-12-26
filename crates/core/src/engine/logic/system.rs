@@ -6,7 +6,7 @@ use anyhow::Result;
 
 use crate::{
     config::{Config, Profile},
-    display::{Mode, Screen},
+    display::{Mode, Screen, Stretched},
     engine::Snapshot,
     update::Release,
 };
@@ -22,7 +22,7 @@ pub(in crate::engine) trait System {
     /// Only what is on screen now.
     fn current(&mut self) -> Option<Mode>;
     /// Fills the monitor with `mode` and returns what Windows really applied.
-    fn stretch(&mut self, mode: Mode) -> Result<Mode>;
+    fn stretch(&mut self, mode: Mode) -> Result<Stretched>;
     /// Goes native because a person said so, or changed what native is.
     /// `stretch` is the picked size, which old versions could leave behind as
     /// the Windows default.
