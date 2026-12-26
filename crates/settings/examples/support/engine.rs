@@ -13,8 +13,8 @@ use std::{
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use vstretch_core::{
     config::{Profile, hotkey},
-    display::{Size, native_mode, stretch_mode},
-    engine::{Command, Handle, HotkeyProblem, Notice, Snapshot, Target, Update},
+    display::{Mode, Size, native_mode, stretch_mode},
+    engine::{Command, Handle, HotkeyProblem, Notice, Snapshot, Target, Trial, Update},
 };
 
 /// How long a monitor takes to change.
@@ -23,6 +23,7 @@ const SCREEN: Duration = Duration::from_millis(400);
 const DISK: Duration = Duration::from_millis(15);
 const SERVER: Duration = Duration::from_millis(900);
 const NOTICE: Duration = Duration::from_secs(5);
+const TRIAL: Duration = Duration::from_secs(15);
 /// Pretends to belong to another app, to see what that looks like.
 const TAKEN_HOTKEY: &str = "Ctrl+Alt+T";
 
@@ -59,12 +60,14 @@ struct Engine {
 impl Engine {
     fn run(mut self, commands: Receiver<(Command, Instant)>) {
         loop {
-            let command = match self.notice_ends {
+            let trial_ends = self.now.trial.map(|trial| trial.ends);
+            let command = match trial_ends.or(self.notice_ends) {
                 Some(end) => commands.recv_timeout(end.saturating_duration_since(Instant::now())),
                 None => commands.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match command {
                 Ok((command, sent)) => self.carry_out(command, sent),
+                Err(RecvTimeoutError::Timeout) if trial_ends.is_some() => self.end_trial(false),
                 Err(RecvTimeoutError::Timeout) => self.clear_notice(),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -99,6 +102,32 @@ impl Engine {
             Command::Custom(size) => {
                 self.now.config.custom = Some(Profile::new(size.width, size.height));
                 self.pick(size);
+            }
+            Command::AddSize(size) => {
+                if self.now.stretched {
+                    self.go_native(Duration::ZERO);
+                }
+                self.switch(Target::Stretch, Duration::ZERO);
+                if self.refuses {
+                    self.now.refused.push(size);
+                    self.now.notice = Some(Notice::CantAdd(size));
+                    self.notice_ends = Some(Instant::now() + NOTICE);
+                } else {
+                    let ends = Instant::now() + TRIAL;
+                    self.now.trial = Some(Trial { size, ends });
+                    self.now.stretched = true;
+                }
+            }
+            Command::KeepSize(keep) => self.end_trial(keep),
+            Command::RemoveSize(size) => {
+                thread::sleep(SCREEN);
+                let now = &mut self.now;
+                now.config.added.retain(|added| added.size() != size);
+                let modes = now.modes.iter().copied();
+                now.modes = modes.filter(|mode| mode.size() != size).collect();
+                if now.stretch_size() == size {
+                    now.config.stretch = Profile::new(1920, 1440);
+                }
             }
             Command::NativeSize(size) => {
                 self.now.config.native = size.map(|size| Profile::new(size.width, size.height));
@@ -149,6 +178,25 @@ impl Engine {
                 self.now.update = Update::InstallFailed("2.1.0".into());
             }
             Command::RecordHotkey(_) | Command::Refresh | Command::Quit => {}
+        }
+    }
+
+    fn end_trial(&mut self, keep: bool) {
+        let Some(Trial { size, .. }) = self.now.trial.take() else {
+            return;
+        };
+        self.go_native(Duration::ZERO);
+        if keep {
+            let profile = Profile::new(size.width, size.height);
+            let mode = Mode {
+                width: size.width,
+                height: size.height,
+                refresh: self.now.panel.map_or(60, |panel| panel.refresh),
+            };
+            let modes = self.now.modes.iter().copied();
+            self.now.modes = modes.chain([mode]).collect();
+            self.now.config.added.push(profile.clone());
+            self.now.config.stretch = profile;
         }
     }
 

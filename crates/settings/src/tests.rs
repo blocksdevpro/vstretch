@@ -12,8 +12,8 @@ use gpui::{
 };
 use vstretch_core::{
     config::Profile,
-    display::Size,
-    engine::{Command, Handle, Notice, Snapshot, Target},
+    display::{Mode, Size},
+    engine::{Command, Handle, Notice, Snapshot, Target, Trial},
 };
 
 use crate::{
@@ -321,6 +321,80 @@ fn only_sizes_missing_from_the_list_are_remembered(cx: &mut TestAppContext) {
         window.view.update(window.cx, use_size);
         assert_eq!(window.sent(), [command]);
     }
+}
+
+#[gpui::test]
+fn a_new_size_is_added_only_after_a_yes(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    let new = Size::new(1800, 1440);
+    for typed in [false, true] {
+        window.view.update(window.cx, |view, cx| match typed {
+            true => view.use_custom_size(new, cx),
+            false => view.add_size(new, cx),
+        });
+        assert_eq!(window.sent(), [Command::AddSize(new)]);
+    }
+    let asks = |window: &mut Window| {
+        window
+            .view
+            .read_with(window.cx, |view, _| view.keep.clone())
+    };
+    assert!(asks(&mut window).is_none());
+
+    let ends = window.cx.executor().now() + Duration::from_secs(15);
+    window.change(|now| now.trial = Some(Trial { size: new, ends }));
+    let dialog = asks(&mut window).expect("nobody asks");
+    let says = |window: &mut Window, time| {
+        dialog.update(window.cx, |dialog, cx| {
+            assert!(dialog.text(cx).contains(time), "{}", dialog.text(cx));
+        });
+    };
+    says(&mut window, "in 15 seconds");
+    window.cx.executor().advance_clock(Duration::from_secs(14));
+    window.cx.run_until_parked();
+    says(&mut window, "in 1 second.");
+    // Enter alone must not keep a size that nobody can see.
+    window.cx.simulate_keystrokes("enter space ctrl-3");
+    assert_eq!(window.sent(), []);
+    assert_eq!(window.page(), PageName::Presets);
+    window.cx.simulate_keystrokes("escape");
+    assert_eq!(window.sent(), [Command::KeepSize(false)]);
+    window.change(|now| now.trial = None);
+    assert!(asks(&mut window).is_none());
+
+    // Closing the window is no yes either.
+    window.change(|now| now.trial = Some(Trial { size: new, ends }));
+    drop(dialog);
+    let sent = window.sent.clone();
+    let Window {
+        view, model, cx, ..
+    } = window;
+    drop((view, model));
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert_eq!(*sent.lock().unwrap(), [Command::KeepSize(false)]);
+}
+
+#[gpui::test]
+fn removing_a_size_does_not_pick_it(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    let new = Size::new(1800, 1440);
+    window.change(|now| {
+        let offered = now.modes.iter().copied().chain([Mode {
+            width: new.width,
+            height: new.height,
+            refresh: 180,
+        }]);
+        now.modes = offered.collect();
+        now.config.added = vec![Profile::new(new.width, new.height)];
+    });
+    let place = window
+        .cx
+        .debug_bounds("row-action")
+        .expect("no Remove")
+        .center();
+    window.cx.simulate_click(place, Modifiers::none());
+    assert_eq!(window.sent(), [Command::RemoveSize(new)]);
 }
 
 #[gpui::test]

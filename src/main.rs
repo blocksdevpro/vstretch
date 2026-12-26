@@ -18,7 +18,7 @@ use std::{env, ffi::OsString, process::ExitCode};
 
 use anyhow::Result;
 use cli::Launch;
-use vstretch_core::{VERSION, engine, platform};
+use vstretch_core::{VERSION, display::driver, engine, platform};
 
 fn main() -> ExitCode {
     let arguments: Vec<OsString> = env::args_os().skip(1).collect();
@@ -31,9 +31,10 @@ fn main() -> ExitCode {
         }
     };
     // The app has no console, so that opening it never flashes one. Options
-    // that print borrow the console they were typed in.
+    // that print borrow the console they were typed in. The second vstretch only
+    // talks to the first.
     let starts_app = matches!(launch, Launch::Window | Launch::Quiet { .. });
-    if !starts_app {
+    if !starts_app && !matches!(launch, Launch::Driver(_)) {
         platform::attach_console();
     }
     match run(launch) {
@@ -62,6 +63,7 @@ fn run(launch: Launch) -> Result<()> {
             println!("{}", engine::flip_once()?);
             Ok(())
         }
+        Launch::Driver(task) => driver::run(&task),
         Launch::Diagnose => {
             println!("{}", engine::report(None).trim_end());
             Ok(())

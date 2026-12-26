@@ -16,6 +16,7 @@ vstretch has a real window now. Your settings from 1.x are kept.
 - Rest the pointer on a page, the Stretch switch or a window button to see what it does and its keys
 - Presets grouped by shape, with how much wider each one looks on your monitor
 - Custom sizes. vstretch checks that your monitor offers the size, and remembers it
+- Add sizes your monitor doesn't offer, such as 1800 × 1440, without opening NVIDIA Control Panel. vstretch shows the size, asks if you want to keep it, and goes back by itself if you don't answer within 15 seconds. NVIDIA only for now
 - Change the hotkey by pressing the new keys in the window
 - Set the native resolution, its refresh rate and the stretched refresh rate from a list of what your monitor offers
 - Copy details for a bug report from the General page
@@ -28,7 +29,7 @@ vstretch has a real window now. Your settings from 1.x are kept.
 - Left-clicking the tray icon opens the window. Right-clicking it opens a short menu to stretch or go native, open Settings, or quit
 - Opening vstretch while it is already running opens its window
 - Quitting goes native, also after you stretched by hand
-- Sizes your monitor doesn't offer are listed at the end of the Presets page, with a hint on how to add them
+- Sizes your monitor doesn't offer are listed at the end of the Presets page, with a way to add them
 - Updates are installed from the General page or the tray menu. They now use Windows' own networking, with its proxy settings, which also makes the app smaller
 - `vstretch --auto` follows the same rule as the switch: from a size that is neither native nor your stretch, it stretches
 - Switching starts sooner, because the list of modes is only read again when the monitor may have changed

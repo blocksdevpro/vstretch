@@ -73,6 +73,10 @@ pub struct Config {
     /// A size typed by hand, kept in the list after another preset is picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom: Option<Profile>,
+    /// Sizes vstretch added to the graphics driver, with the rate it added them
+    /// at. It never removes others from there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<Profile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native: Option<Profile>,
     #[serde(default = "auto_stretch_default")]
@@ -106,6 +110,7 @@ impl Default for Config {
         Self {
             stretch: Profile::new(1440, 1080),
             custom: None,
+            added: Vec::new(),
             native: None,
             auto_stretch: auto_stretch_default(),
             restore_on_alt_tab: false,
@@ -220,6 +225,9 @@ impl Config {
         if let Some(custom) = &self.custom {
             validate_profile(custom).context("custom")?;
         }
+        for added in &self.added {
+            validate_profile(added).context("added")?;
+        }
         if let Some(n) = &self.native {
             validate_profile(n).context("native")?;
         }
@@ -268,6 +276,24 @@ mod tests {
         assert_eq!(loaded.stretch, updated.stretch);
         assert!(!loaded.auto_stretch);
         assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn added_sizes_are_remembered_with_their_rate() -> Result<()> {
+        let added = Profile {
+            refresh: Some(180),
+            ..Profile::new(1800, 1440)
+        };
+        let config = Config {
+            added: vec![added, Profile::new(1500, 1080)],
+            native: Some(Profile::new(2560, 1440)),
+            ..Config::default()
+        };
+        let text = toml::to_string_pretty(&config)?;
+        assert_eq!(parse_config(&text)?, (config, false));
+        // Nobody who never adds one has to read about it.
+        assert!(!toml::to_string_pretty(&Config::default())?.contains("added"));
         Ok(())
     }
 

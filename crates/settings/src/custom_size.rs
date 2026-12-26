@@ -10,12 +10,14 @@ use crate::{
 };
 
 /// Below this it isn't a screen size yet, only the start of one. Matters when
-/// Windows didn't say which sizes the monitor offers.
+/// Windows didn't say which sizes the monitor offers, and when any could be added.
 const SMALLEST: Size = Size::new(320, 200);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
     Usable(Size, String),
+    /// The monitor doesn't offer it, but vstretch can add it.
+    Addable(Size, String),
     Not(String),
 }
 
@@ -24,7 +26,8 @@ impl Verdict {
         let monitor = Monitor::new(snapshot);
         let size = Size::new(width.unwrap_or(0), height.unwrap_or(0));
         let too_small = size.width < SMALLEST.width || size.height < SMALLEST.height;
-        if size.width == 0 || size.height == 0 || (!monitor.is_known() && too_small) {
+        let unsure = !monitor.is_known() || snapshot.can_add(size);
+        if size.width == 0 || size.height == 0 || (unsure && too_small) {
             return Self::Not("Type a width and a height.".into());
         }
         if let Some(native) = monitor.native
@@ -35,7 +38,19 @@ impl Verdict {
         if !monitor.suits(size) {
             return Self::Not("This wouldn’t look any wider than native.".into());
         }
+        if snapshot.can_add(size) {
+            let text = "Your monitor doesn’t offer this size, but vstretch can add it.";
+            return Self::Addable(size, text.into());
+        }
         if !monitor.offers(size) {
+            if snapshot.adds_sizes()
+                && let Some(game) = snapshot.running.first()
+            {
+                return Self::Not(format!(
+                    "Your monitor doesn’t offer this size. Close {} to add it.",
+                    game.short_name
+                ));
+            }
             return Self::Not(format!(
                 "Your monitor doesn’t offer this size. Add it in {} first.",
                 graphics_program(snapshot.vendor)
@@ -46,13 +61,13 @@ impl Verdict {
 
     pub fn text(&self) -> &str {
         match self {
-            Self::Usable(_, text) | Self::Not(text) => text,
+            Self::Usable(_, text) | Self::Addable(_, text) | Self::Not(text) => text,
         }
     }
 
     pub fn size(&self) -> Option<Size> {
         match self {
-            Self::Usable(size, _) => Some(*size),
+            Self::Usable(size, _) | Self::Addable(size, _) => Some(*size),
             Self::Not(_) => None,
         }
     }
@@ -75,7 +90,7 @@ pub fn starting_size(snapshot: &Snapshot) -> Size {
 
 #[cfg(test)]
 mod tests {
-    use vstretch_core::{config::Profile, display::GpuVendor};
+    use vstretch_core::{config::Profile, display::GpuVendor, game::GAMES};
 
     use super::*;
     use crate::fixtures::{self, OFFER_1080P, OFFER_1440P};
@@ -98,13 +113,25 @@ mod tests {
             (
                 1300,
                 768,
-                "Your monitor doesn’t offer this size. Add it in NVIDIA Control Panel first.",
+                "Your monitor doesn’t offer this size, but vstretch can add it.",
             ),
+            (13, 768, "Type a width and a height."),
             (1280, 768, "5:3, looks 7% wider"),
             (1440, 1080, "4:3, looks 33% wider"),
         ] {
             assert_eq!(say(&snapshot, width, height), text, "{width}x{height}");
         }
+        snapshot.running = vec![&GAMES[0]];
+        assert_eq!(
+            say(&snapshot, 1300, 768),
+            "Your monitor doesn’t offer this size. Close VALORANT to add it."
+        );
+        snapshot.running.clear();
+        snapshot.refused = vec![Size::new(1300, 768)];
+        assert_eq!(
+            say(&snapshot, 1300, 768),
+            "Your monitor doesn’t offer this size. Add it in NVIDIA Control Panel first."
+        );
         snapshot.vendor = GpuVendor::Other;
         assert_eq!(
             say(&snapshot, 1300, 768),
@@ -118,11 +145,15 @@ mod tests {
 
     #[test]
     fn only_a_size_that_works_can_be_used() {
-        let snapshot = fixtures::snapshot((2560, 1440), 180, OFFER_1440P);
-        let size = |width, height| Verdict::new(&snapshot, Some(width), Some(height)).size();
-        assert_eq!(size(1280, 768), Some(Size::new(1280, 768)));
-        assert_eq!(size(1300, 768), None);
-        assert_eq!(size(1920, 1080), None);
+        let mut snapshot = fixtures::snapshot((2560, 1440), 180, OFFER_1440P);
+        let size = |snapshot: &Snapshot, width, height| {
+            Verdict::new(snapshot, Some(width), Some(height)).size()
+        };
+        assert_eq!(size(&snapshot, 1280, 768), Some(Size::new(1280, 768)));
+        assert_eq!(size(&snapshot, 1300, 768), Some(Size::new(1300, 768)));
+        assert_eq!(size(&snapshot, 1920, 1080), None);
+        snapshot.vendor = GpuVendor::Amd;
+        assert_eq!(size(&snapshot, 1300, 768), None);
     }
 
     #[test]

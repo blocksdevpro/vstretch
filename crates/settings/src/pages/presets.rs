@@ -5,13 +5,18 @@ use vstretch_core::{
     display::Size,
     engine::{Command, Snapshot},
 };
-use vstretch_ui::{Button, Card, ChoiceRow, Expander, Page, PageHeader, SectionLabel};
+use vstretch_ui::{Button, Card, ChoiceRow, Expander, LinkButton, Page, PageHeader, SectionLabel};
 
 use super::PageName;
 use crate::{
     AskedSize, SettingsView,
     presets::{Choice, PresetList, is_built_in},
 };
+
+/// Named after the size, so a row stays the same row when others change.
+fn id_of(size: Size) -> u64 {
+    u64::from(size.width) << 32 | u64::from(size.height)
+}
 
 impl SettingsView {
     pub(super) fn presets_page(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> Page {
@@ -40,22 +45,44 @@ impl SettingsView {
 
         let row = Expander::new("missing", missing_title, missing_detail, self.shows_missing)
             .on_toggle(cx.processor(|view, open, _, cx| view.show_missing_sizes(open, cx)));
-        let row = list
-            .missing
-            .into_iter()
-            .fold(row, |row, (size, shape)| row.item(size.to_string(), shape));
+        let row = list.missing.into_iter().fold(row, |row, missing| {
+            let size = missing.size;
+            let row = row.item(size.to_string(), missing.note);
+            if !missing.can_add {
+                return row;
+            }
+            let add = LinkButton::new(("add", id_of(size)), "Add")
+                .aria_label(format!("Add {size}"))
+                .on_click(cx.listener(move |view, _, _, cx| view.add_size(size, cx)));
+            row.action(add)
+        });
         page.child(div().pt(px(26.)).child(Card::new().child(row)))
     }
 
     fn preset_row(&self, choice: Choice, chosen: bool, cx: &mut Context<Self>) -> ChoiceRow {
-        let Choice { size, note } = choice;
-        // Named after the size, so a row stays the same row when others change.
-        let id = u64::from(size.width) << 32 | u64::from(size.height);
-        let row = ChoiceRow::new(("preset", id), size.to_string(), chosen)
+        let Choice { size, note, added } = choice;
+        let mut row = ChoiceRow::new(("preset", id_of(size)), size.to_string(), chosen)
             .on_choose(cx.processor(move |view, (), _, cx| view.choose_size(size, cx)));
-        match note {
-            Some(note) => row.note(note),
-            None => row,
+        if let Some(note) = note {
+            row = row.note(note);
+        }
+        if added {
+            let remove = LinkButton::new(("remove", id_of(size)), "Remove")
+                .aria_label(format!("Remove {size}"))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    // The row under it would pick the size.
+                    cx.stop_propagation();
+                    view.engine(cx).send(Command::RemoveSize(size));
+                }));
+            row = row.action(remove);
+        }
+        row
+    }
+
+    /// Puts the size on screen for a moment. The engine then asks to keep it.
+    pub(crate) fn add_size(&mut self, size: Size, cx: &mut Context<Self>) {
+        if self.snapshot(cx).switching.is_none() {
+            self.engine(cx).send(Command::AddSize(size));
         }
     }
 
@@ -72,6 +99,10 @@ impl SettingsView {
     /// A built-in size typed by hand is only picked. Remembering it would push
     /// out the custom size that isn't in the list.
     pub(crate) fn use_custom_size(&mut self, size: Size, cx: &mut Context<Self>) {
+        if self.snapshot(cx).can_add(size) {
+            self.add_size(size, cx);
+            return;
+        }
         let command = if is_built_in(size) {
             Command::Preset(size)
         } else {

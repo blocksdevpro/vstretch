@@ -223,7 +223,7 @@ impl<S: System> Engine<S> {
 
     /// Whether the monitor lists this size, at this rate if there is one. When
     /// it lists nothing at all, only trying can tell.
-    fn offers(&self, size: Size, rate: Option<u32>) -> bool {
+    pub(super) fn offers(&self, size: Size, rate: Option<u32>) -> bool {
         let rates = display::rates(&self.screen.modes, size);
         self.screen.modes.is_empty()
             || match rate {
@@ -298,7 +298,7 @@ impl<S: System> Engine<S> {
         Ok(applied)
     }
 
-    fn show_native(&mut self) -> Result<Mode> {
+    pub(super) fn show_native(&mut self) -> Result<Mode> {
         let native = self
             .native()
             .context("Windows didn't report a native mode")?;
@@ -329,11 +329,11 @@ impl<S: System> Engine<S> {
 
     /// Every change of the display goes through here: say so first, change it,
     /// then read back what Windows did.
-    pub(super) fn change(
+    pub(super) fn change<T>(
         &mut self,
         target: Target,
-        change: impl FnOnce(&mut S) -> Result<Mode>,
-    ) -> Result<Mode> {
+        change: impl FnOnce(&mut S) -> Result<T>,
+    ) -> Result<T> {
         self.switching = Some(target);
         self.publish();
         let began = self.system.now();
@@ -345,7 +345,7 @@ impl<S: System> Engine<S> {
         result
     }
 
-    fn stop_waking(&mut self) {
+    pub(super) fn stop_waking(&mut self) {
         self.wake.cancel();
         self.wake_look = None;
     }

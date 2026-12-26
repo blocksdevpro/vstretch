@@ -9,12 +9,14 @@
 //! - [`panel`]: works out the monitor's own size and rate from all of that.
 //! - [`apply`]: changes the mode, with what each driver needs to accept it.
 //! - [`mod@diagnose`]: the display part of a bug report.
+//! - [`nvapi`]: NVIDIA's own functions for adding sizes.
 
 mod adapter;
 mod apply;
 mod ccd;
 mod diagnose;
 mod modes;
+pub mod nvapi;
 mod panel;
 
 use windows::Win32::{

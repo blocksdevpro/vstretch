@@ -155,6 +155,7 @@ impl Runner {
             hotkey: Hotkey::new(window.handle()),
             on_event: on_event.clone(),
             background: background.clone(),
+            trial: None,
         };
         let (analytics, news) = Analytics::open(
             analytics::KEY,
@@ -343,7 +344,10 @@ impl Runner {
                 self.settings.look(Instant::now());
                 self.look_at_games();
             }
-            Command::Flip { .. } | Command::StretchForGames(_) => self.look_at_games(),
+            Command::Flip { .. }
+            | Command::StretchForGames(_)
+            | Command::AddSize(_)
+            | Command::RemoveSize(_) => self.look_at_games(),
             _ => {}
         }
     }

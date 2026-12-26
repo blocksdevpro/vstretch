@@ -31,6 +31,7 @@ impl From<LegacyConfig> for Config {
         Self {
             stretch,
             custom: None,
+            added: Vec::new(),
             native: legacy.default_native_profile,
             auto_stretch: Config::default().auto_stretch,
             restore_on_alt_tab: false,
