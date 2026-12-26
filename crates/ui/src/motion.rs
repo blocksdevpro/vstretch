@@ -12,7 +12,7 @@ use crate::theme::ActiveTheme;
 pub const FAST: Duration = Duration::from_millis(120);
 /// Menus closing.
 pub const LEAVE: Duration = Duration::from_millis(80);
-/// Pages, ordinary switches, orange arriving.
+/// Pages, ordinary switches, orange coming and going.
 pub const MOVE: Duration = Duration::from_millis(160);
 /// How long the Stretch switch moves before the screen is asked to change.
 pub const BEFORE_SCREEN_CHANGE: Duration = Duration::from_millis(120);

@@ -46,7 +46,6 @@ vstretch-ui.workspace = true
 winreg = "0.55"
 windows = { workspace = true, features = [
     "Win32_Foundation",
-    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",

@@ -4,6 +4,8 @@
 //! hover and focus styles can't do: fills that fade, a press that lets go when
 //! the pointer slides off, and a ring that only the keyboard brings up.
 
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, Div, Element, ElementId, Entity, FocusHandle,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, InteractiveElement,
@@ -11,6 +13,7 @@ use gpui::{
     SharedString, Stateful, StatefulInteractiveElement, Window, div, prelude::FluentBuilder,
 };
 
+use super::hint::{Hint, REST, Side};
 use crate::{
     motion::{self, FAST},
     paint::{Ring, focus_ring},
@@ -25,6 +28,8 @@ struct State {
     /// Whether the keyboard brought the focus here. A click takes the focus
     /// too, but shows no ring.
     by_keyboard: bool,
+    /// Where the control is, for its hint.
+    bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
 /// A control as it is this frame.
@@ -48,6 +53,7 @@ impl Press {
             down: false,
             focused: false,
             by_keyboard: false,
+            bounds: Rc::default(),
         });
         let mut arrived = false;
         state.update(cx, |state, _| {
@@ -105,6 +111,23 @@ impl Press {
         motion::follow_color((self.id.clone(), name), target, FAST, window, cx)
     }
 
+    /// Shows `hint` beside `element`, this control, when the pointer rests on it.
+    pub fn hint(
+        &self,
+        hint: Option<Hint>,
+        side: Side,
+        element: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let Some(hint) = hint else {
+            return element;
+        };
+        let bounds = self.state.read(cx).bounds.clone();
+        element
+            .tooltip(move |_, cx| hint.clone().show(side, bounds.clone(), cx))
+            .tooltip_show_delay(REST)
+    }
+
     /// Follows the pointer over `child` and draws the focus ring, if it has one.
     pub fn watch(self, ring: impl Into<Option<Ring>>, child: impl IntoElement) -> Pressable {
         Pressable {
@@ -153,6 +176,7 @@ impl Element for Pressable {
         cx: &mut App,
     ) -> Hitbox {
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        self.press.state.read(cx).bounds.set(bounds);
         self.child.prepaint(window, cx);
         if self.press.arrived {
             window.request_autoscroll(bounds);

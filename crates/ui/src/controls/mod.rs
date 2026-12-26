@@ -3,6 +3,7 @@
 pub mod button;
 pub mod dialog;
 mod digits;
+pub mod hint;
 pub(crate) mod keys;
 mod menu;
 pub mod nav;

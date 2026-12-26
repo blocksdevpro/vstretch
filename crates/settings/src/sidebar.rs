@@ -23,6 +23,7 @@ impl PageName {
 pub fn sidebar(
     page: PageName,
     snapshot: &Snapshot,
+    status_line: String,
     cx: &mut Context<SettingsView>,
 ) -> impl IntoElement {
     let pages = NavList::new("pages", page as usize).on_change(cx.processor(
@@ -39,11 +40,13 @@ pub fn sidebar(
         .flex()
         .flex_col()
         .justify_between()
-        .p_2()
-        .child(
-            PageName::ALL
-                .iter()
-                .fold(pages, |pages, page| pages.item(page.icon(), page.title())),
-        )
-        .child(status::status(snapshot, cx))
+        // The first page starts level with the sheet beside it.
+        .px_2()
+        .pb_2()
+        .child(PageName::ALL.iter().fold(pages, |pages, &page| {
+            pages
+                .item(page.icon(), page.title())
+                .keys(format!("Ctrl+{}", page as usize + 1))
+        }))
+        .child(status::status(snapshot, status_line, cx))
 }

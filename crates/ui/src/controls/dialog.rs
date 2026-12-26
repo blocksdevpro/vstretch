@@ -12,13 +12,15 @@ use super::{
     keys::{DIALOG, Dismiss, FocusNext, FocusPrevious},
 };
 use crate::{
+    layout::title_bar::TITLE_BAR_HEIGHT,
     motion::{self, FAST, MOVE, Tween},
     paint::floating,
-    theme::{ActiveTheme, BODY, DIALOG_TITLE, TypeSize},
+    theme::{ActiveTheme, BODY, DIALOG_TITLE, RADIUS_SURFACE, TypeSize},
 };
 
 /// Covers its parent with a scrim, centers the dialog on it, and keeps Tab
-/// inside. Escape or a click on the scrim calls `on_dismiss`.
+/// inside. Escape or a click on the scrim calls `on_dismiss`. A title bar above
+/// the parent gets dark too, but still works.
 #[derive(IntoElement)]
 pub struct Dialog {
     id: ElementId,
@@ -102,7 +104,7 @@ impl RenderOnce for Dialog {
             .heading_size(DIALOG_TITLE)
             .font_weight(FontWeight::SEMIBOLD)
             .child(text!(id = "title", self.title.clone()));
-        let panel = floating(18., 44., 12., theme)
+        let panel = floating(RADIUS_SURFACE, 18., 44., 12., theme)
             .top(motion::rise(panel, window))
             .opacity(panel)
             .occlude()
@@ -113,6 +115,13 @@ impl RenderOnce for Dialog {
             .child(title)
             .children(self.children);
         let (next, previous) = (focus.clone(), focus.clone());
+        let above = div()
+            .absolute()
+            .bottom_full()
+            .left_0()
+            .right_0()
+            .h(px(TITLE_BAR_HEIGHT))
+            .bg(theme.scrim.opacity(scrim));
         let around = div()
             .id(self.id)
             .role(Role::Dialog)
@@ -141,6 +150,7 @@ impl RenderOnce for Dialog {
             .items_center()
             .justify_center()
             .bg(theme.scrim.opacity(scrim))
+            .child(above)
             .child(panel);
         deferred(around).with_priority(1)
     }

@@ -16,7 +16,7 @@ use gpui::{
 use crate::{
     motion::{self, FAST, LEAVE, Tween},
     paint::floating,
-    theme::{ActiveTheme, BODY, TypeSize},
+    theme::{ActiveTheme, BODY, RADIUS_SURFACE, TypeSize},
 };
 
 pub(super) const ITEM_HEIGHT: Pixels = px(28.);
@@ -198,7 +198,7 @@ impl Element for Popup {
         let rows = vertical(button.top()..button.bottom(), whole, room.height);
 
         let leaving = self.on_close.is_none();
-        let mut panel = floating(12., 28., 8., theme)
+        let mut panel = floating(RADIUS_SURFACE, 12., 28., 8., theme)
             .min_w(button.size.width)
             .max_w(room.width - MARGIN * 2.)
             .h(rows.end - rows.start)

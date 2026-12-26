@@ -14,7 +14,7 @@ mod monitors;
 use std::sync::Arc;
 
 use futures::StreamExt as _;
-use gpui::{App, AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
 use vstretch_core::{
     config::Profile,
     display::{GpuVendor, Mode, Size},
@@ -22,7 +22,7 @@ use vstretch_core::{
     game::GAMES,
 };
 use vstretch_settings::{Model, PageName, SettingsView, WINDOW_SIZE};
-use vstretch_ui::{Assets, Theme, theme};
+use vstretch_ui::{Assets, Theme, TitleBar, theme};
 
 use monitors::{OFFER_1080P, OFFER_1440P, snapshot};
 
@@ -34,7 +34,7 @@ States:
   native      nothing going on (default)
   stretched   stretched by hand
   game        stretched for VALORANT
-  switching   on its way to stretched
+  switching   on its way to stretched, and stuck there
   refused     the monitor refuses every size
   recording   listening for a new hotkey
   taken       another app has the hotkey
@@ -254,10 +254,7 @@ fn open(arguments: Arguments, cx: &mut App) -> anyhow::Result<()> {
     let content = size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, content, cx))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("vstretch preview".into()),
-            ..Default::default()
-        }),
+        titlebar: Some(TitleBar::options("vstretch preview")),
         // Stays out of the way of whatever is being typed elsewhere.
         focus: false,
         ..Default::default()

@@ -13,6 +13,7 @@ vstretch has a real window now. Your settings from 1.x are kept.
 
 - A settings window with five pages: Presets, Display, Games, Hotkeys and General. It follows the Windows light or dark mode, and it only exists while it is open
 - A Stretch switch in the window, with a line that says what your screen shows right now, including the game it is stretched for
+- Rest the pointer on a page, the Stretch switch or a window button to see what it does and its keys
 - Presets grouped by shape, with how much wider each one looks on your monitor
 - Custom sizes. vstretch checks that your monitor offers the size, and remembers it
 - Change the hotkey by pressing the new keys in the window
