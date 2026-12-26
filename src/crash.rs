@@ -16,6 +16,8 @@ use windows::Win32::{
     System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
 };
 
+use vstretch_core::analytics;
+
 use crate::cli::AFTER_CRASH;
 
 /// A copy that fails sooner than this would only fail again.
@@ -36,6 +38,7 @@ pub fn restart_on_panic() {
     let print = panic::take_hook();
     panic::set_hook(Box::new(move |panic| {
         print(panic);
+        analytics::note_crash(panic, started.elapsed());
         // Two threads can panic at the same moment.
         if started.elapsed() < SETTLED || restarting.swap(true, Ordering::Relaxed) {
             return;

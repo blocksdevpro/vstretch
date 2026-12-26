@@ -10,6 +10,7 @@ use anyhow::{Context, Result, ensure};
 
 use super::{Engine, Leave, Notice, System, Target};
 use crate::{
+    analytics::Cause,
     config::{Config, Profile},
     display::{self, Mode, Size},
     last_error,
@@ -17,7 +18,7 @@ use crate::{
 
 impl<S: System> Engine<S> {
     /// Says where the screen is going now, and goes there after `delay`.
-    pub(super) fn flip(&mut self, delay: Duration) {
+    pub(super) fn flip(&mut self, delay: Duration, by: Cause) {
         // Neither way works without knowing the way back.
         if self.native().is_none() {
             self.fail(Notice::NativeUnknown, "Windows didn't report a native mode");
@@ -30,6 +31,7 @@ impl<S: System> Engine<S> {
         };
         // An explicit choice outranks anything remembered from before sleep.
         self.stop_waking();
+        self.usage.flipped_by = Some(by);
         self.switching = Some(target);
         self.flip_at = Some(self.system.now() + delay);
         self.publish();
@@ -41,6 +43,7 @@ impl<S: System> Engine<S> {
     /// Carries out the flip that [`Engine::flip`] announced.
     pub(super) fn finish_flip(&mut self) {
         self.flip_at = None;
+        self.usage.cause = self.usage.flipped_by.take();
         let before = self.screen.current;
         match self.switching {
             Some(Target::Stretch) => {
@@ -236,6 +239,7 @@ impl<S: System> Engine<S> {
         self.switching = None;
         self.stop_waking();
         self.read_current();
+        self.usage.cause = Some(Cause::Quit);
         if let Err(error) = self.leave_native() {
             self.fail(Notice::CantGoNative, format!("{error:#}"));
             if !std::mem::replace(&mut self.quit_refused, true) {
@@ -332,7 +336,9 @@ impl<S: System> Engine<S> {
     ) -> Result<Mode> {
         self.switching = Some(target);
         self.publish();
+        let began = self.system.now();
         let result = change(&mut self.system);
+        self.usage.switch_time = self.system.now().saturating_duration_since(began);
         self.read_current();
         self.switching = None;
         self.switched_at = Some(self.system.now());

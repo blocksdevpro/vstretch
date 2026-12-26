@@ -2,12 +2,12 @@
 
 use std::fmt::Write;
 
-use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
-
 use super::{HotkeyProblem, Snapshot};
 use crate::{
+    analytics::KEY,
     config::{Config, Profile},
     display, last_error,
+    platform::WindowsVersion,
 };
 
 pub(super) fn write(snapshot: Option<&Snapshot>) -> String {
@@ -17,7 +17,8 @@ pub(super) fn write(snapshot: Option<&Snapshot>) -> String {
     };
     // Starts with a line that names the version.
     let mut text = display::diagnose(&config.stretch, config.native.as_ref());
-    let _ = writeln!(text, "\nWindows build    : {}", windows_build());
+    let WindowsVersion { build, release } = WindowsVersion::read();
+    let _ = writeln!(text, "\nWindows build    : {build} ({release})");
     let _ = writeln!(text, "Settings         : {}", settings(&config, snapshot));
     match last_error::get() {
         Some((error, minutes)) => {
@@ -28,18 +29,6 @@ pub(super) fn write(snapshot: Option<&Snapshot>) -> String {
         }
     }
     Private::read().hide(&text)
-}
-
-/// Such as `26100.4349 (24H2)`.
-fn windows_build() -> String {
-    let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
-    let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(key) else {
-        return "unknown".into();
-    };
-    let text = |name| key.get_value::<String, _>(name).unwrap_or("?".into());
-    let revision: u32 = key.get_value("UBR").unwrap_or(0);
-    let build = text("CurrentBuildNumber");
-    format!("{build}.{revision} ({})", text("DisplayVersion"))
 }
 
 fn settings(config: &Config, snapshot: Option<&Snapshot>) -> String {
@@ -59,6 +48,7 @@ fn settings(config: &Config, snapshot: Option<&Snapshot>) -> String {
         format!("games {}", on(config.auto_stretch)),
         format!("Alt+Tab {}", on(config.restore_on_alt_tab)),
         format!("hotkey {} {}", config.hotkey, on(config.hotkey_enabled)),
+        format!("usage data {}", on(KEY.is_some() && config.share_usage)),
     ];
     if let Some(custom) = &config.custom {
         parts.push(format!("custom {}", custom.name()));

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use super::{Engine, Notice, System, Target};
 use crate::{
+    analytics::Cause,
     autostretch::{Action, GameActivity},
     game::Game,
     wake::{self, PowerEvents, WakePlan},
@@ -38,6 +39,7 @@ impl<S: System> Engine<S> {
     /// stretch came about, until that game closes. A game that is open but was
     /// never in front isn't in use, so it isn't named.
     pub(in crate::engine) fn games_changed(&mut self, games: Games) {
+        self.note_games(&games.running);
         self.last_game = games
             .in_front
             .or(self.last_game.filter(|last| games.running.contains(last)));
@@ -63,6 +65,7 @@ impl<S: System> Engine<S> {
     }
 
     pub(in crate::engine) fn power_changed(&mut self, events: PowerEvents) {
+        self.note_power(events);
         // Windows can report one wake twice. The second must not count as a
         // look, or the display gets less time to settle.
         if self.wake.is_pending() && !events.suspended {
@@ -126,6 +129,7 @@ impl<S: System> Engine<S> {
                     self.fail(Notice::NativeUnknown, "Windows didn't report a native mode");
                     return;
                 }
+                self.usage.cause = Some(Cause::Game);
                 let profile = self.config.stretch.clone();
                 match self.show_stretch(&profile) {
                     Ok(applied) => self.auto.applied(desktop, applied),
@@ -139,6 +143,11 @@ impl<S: System> Engine<S> {
                 }
             }
             Some(Action::Restore { desktop }) => {
+                self.usage.cause = Some(match activity {
+                    _ if !policy.enabled => Cause::Option,
+                    GameActivity::Stopped => Cause::GameClosed,
+                    _ => Cause::AltTab,
+                });
                 match self.change(Target::Native, |system| system.give_back(desktop)) {
                     Ok(_) => {
                         self.auto.restored(policy, activity);

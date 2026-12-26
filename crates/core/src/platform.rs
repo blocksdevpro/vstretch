@@ -26,6 +26,35 @@ use windows::{
     },
     core::{Error as WinError, HRESULT, PCWSTR, w},
 };
+use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
+
+/// Which Windows this is.
+pub(crate) struct WindowsVersion {
+    /// Such as `26100.4349`.
+    pub(crate) build: String,
+    /// Such as `24H2`.
+    pub(crate) release: String,
+}
+
+impl WindowsVersion {
+    pub(crate) fn read() -> Self {
+        let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(key).ok();
+        let text = |name| {
+            key.as_ref()
+                .and_then(|key| key.get_value::<String, _>(name).ok())
+                .unwrap_or("?".into())
+        };
+        let revision: u32 = key
+            .as_ref()
+            .and_then(|key| key.get_value("UBR").ok())
+            .unwrap_or(0);
+        Self {
+            build: format!("{}.{revision}", text("CurrentBuildNumber")),
+            release: text("DisplayVersion"),
+        }
+    }
+}
 
 /// Keeps a valid Windows handle alive and closes it when its owner leaves scope.
 pub struct OwnedHandle(pub(crate) HANDLE);

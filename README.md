@@ -95,7 +95,24 @@ Coming from 1.x? Your settings stay. The terminal interface and the update comma
 
 ## Privacy
 
-Your settings stay on your PC, in `%APPDATA%\vstretch\config.toml`. vstretch only contacts GitHub: `api.github.com` to see if there is a new version, and `github.com` to download it when you say so. It sends its own version number and nothing about you or your PC. GitHub sees your IP address, like any website you visit.
+Your settings stay on your PC, in `%APPDATA%\vstretch\config.toml`.
+
+vstretch contacts GitHub (`api.github.com`) to see if there is a new version, and downloads it from `github.com` when you say so.
+
+It also shares **anonymous usage data**, which shows what works on which hardware and what to fix first. To stop it, turn off **Share anonymous usage** on the **General** page. That also deletes what was collected on your PC, and the ID.
+
+| When | What is sent |
+| --- | --- |
+| Always, with everything below | A random ID made on your PC, the time, the vstretch and Windows versions, the country and language set in Windows, your graphics card's brand, and your native size and refresh rate |
+| vstretch is installed, updated, or running that day | The version before, whether each setting is on or off, your stretch size and rate, and whether the hotkey is the default one |
+| The screen stretches or goes native | The size and rate, what caused it, how long switching took, and how long it stayed stretched |
+| VALORANT or Counter-Strike 2 opens or closes | Which of the two, for how long, and whether the screen was stretched |
+| You open the window or change a setting | Which setting, and its new value. A hotkey is only sent as "default" or "custom" |
+| Something goes wrong | Which message you saw, such as "Can't use 1440 × 1080", the version that couldn't be installed, or the place in the source code where vstretch crashed and how long it had been running |
+
+It never sends your name, your Windows or game account, file names, other apps, the keys of your hotkey, or the text of errors. The data goes to [PostHog](https://posthog.com/privacy) in the US, without a profile of you. PostHog and GitHub see your IP address, like any website you visit, and vstretch asks PostHog not to look up where it is.
+
+You can read what is waiting to be sent in `%APPDATA%\vstretch\usage.json`, and the code in [`crates/core/src/analytics`](crates/core/src/analytics). If you build vstretch yourself, it shares nothing, because the PostHog key isn't in this repository.
 
 ## For scripts and other hotkey apps
 

@@ -35,7 +35,7 @@ pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Start {
                 (send.lock().unwrap())(Event::Changed(snapshot));
             };
             match command {
-                Command::Flip { delay } => {
+                Command::Flip { delay, .. } => {
                     change(&|now| {
                         now.switching = Some(match now.stretched {
                             true => Target::Native,
@@ -70,6 +70,7 @@ pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Start {
                     (send.lock().unwrap())(Event::Exit(restart));
                 }
                 Command::UseHotkey(on) => change(&|now| now.config.hotkey_enabled = on),
+                Command::ShareUsage(on) => change(&|now| now.shares_usage = Some(on)),
                 Command::Quit => (send.lock().unwrap())(Event::Exit(None)),
                 _ => {}
             }
@@ -108,6 +109,7 @@ fn first_snapshot() -> Snapshot {
         notice: None,
         hotkey_problem: None,
         starts_with_windows: true,
+        shares_usage: Some(true),
         update: Update::Latest,
     }
 }

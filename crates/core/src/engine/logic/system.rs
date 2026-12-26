@@ -41,6 +41,9 @@ pub(in crate::engine) trait System {
     fn starts_with_windows(&mut self) -> bool;
     fn set_starts_with_windows(&mut self, on: bool) -> Result<()>;
 
+    /// False in builds that have nowhere to send usage data.
+    fn can_share_usage(&self) -> bool;
+
     /// Answers later through `Engine::update_checked`.
     fn check_for_update(&mut self);
     /// Answers later through `Engine::update_installed`.

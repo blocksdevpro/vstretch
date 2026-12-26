@@ -30,18 +30,28 @@ impl SettingsView {
     pub(super) fn general_page(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> Page {
         let title = PageName::General.title();
         let startup = "Start with Windows";
+        let sharing = "Share anonymous usage";
         let copied = matches!(self.copy, CopyState::Copied(_));
         Page::new(title)
             .child(PageHeader::new(title))
             .child(
-                Card::new().child(
-                    Row::new(startup)
-                        .detail("Waits in the tray until you need it.")
-                        .child(
-                            Switch::new("startup", startup, snapshot.starts_with_windows)
-                                .on_change(self.sends(Command::StartWithWindows, cx)),
-                        ),
-                ),
+                Card::new()
+                    .child(
+                        Row::new(startup)
+                            .detail("Waits in the tray until you need it.")
+                            .child(
+                                Switch::new("startup", startup, snapshot.starts_with_windows)
+                                    .on_change(self.sends(Command::StartWithWindows, cx)),
+                            ),
+                    )
+                    .children(snapshot.shares_usage.map(|on| {
+                        Row::new(sharing)
+                            .detail("Helps find problems. Never names or files.")
+                            .child(
+                                Switch::new("sharing", sharing, on)
+                                    .on_change(self.sends(Command::ShareUsage, cx)),
+                            )
+                    })),
             )
             .child(SectionLabel::new("About"))
             .child(

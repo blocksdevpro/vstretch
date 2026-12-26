@@ -90,8 +90,8 @@ impl Engine {
             self.clear_notice();
         }
         match command {
-            Command::Flip { delay } if self.now.stretched => self.go_native(delay),
-            Command::Flip { delay } => {
+            Command::Flip { delay, .. } if self.now.stretched => self.go_native(delay),
+            Command::Flip { delay, .. } => {
                 let size = self.now.stretch_size();
                 self.stretch(size, delay);
             }
@@ -135,6 +135,7 @@ impl Engine {
                 }
             }
             Command::StartWithWindows(on) => self.now.starts_with_windows = on,
+            Command::ShareUsage(on) => self.now.shares_usage = Some(on),
             Command::CheckForUpdates => {
                 self.now.update = Update::Checking;
                 self.publish();

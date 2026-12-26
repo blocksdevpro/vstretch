@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gpui::{Context, FontWeight, IntoElement, Task, div, prelude::*, px};
-use vstretch_core::engine::{Command, Snapshot, Target};
+use vstretch_core::engine::{Command, Control, Snapshot, Target};
 use vstretch_ui::{ActiveTheme, FadeText, Hint, StretchSwitch, motion, theme::CAPTION};
 
 use crate::SettingsView;
@@ -120,6 +120,7 @@ impl SettingsView {
         if self.snapshot(cx).switching.is_none() {
             self.engine(cx).send(Command::Flip {
                 delay: motion::BEFORE_SCREEN_CHANGE,
+                by: Control::Window,
             });
         }
     }
