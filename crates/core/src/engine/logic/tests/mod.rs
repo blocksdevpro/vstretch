@@ -5,6 +5,7 @@ mod games;
 mod hotkey;
 mod settings;
 mod updates;
+mod usage;
 
 use std::{
     cell::{Ref, RefCell, RefMut},
@@ -19,7 +20,7 @@ use super::{Engine, Games, Keys, System};
 use crate::{
     config::{Config, Profile},
     display::{GpuVendor, Mode, Screen, Size, Stretched},
-    engine::{Command, Notice, Snapshot, Target},
+    engine::{Command, Control, Notice, Snapshot, Target},
     game::{GAMES, Game},
     update::Release,
 };
@@ -174,6 +175,10 @@ impl System for Fake {
         Ok(())
     }
 
+    fn can_share_usage(&self) -> bool {
+        true
+    }
+
     fn check_for_update(&mut self) {
         self.0.borrow_mut().did.push(Did::Check);
     }
@@ -248,7 +253,10 @@ impl Pc {
     }
 
     fn flip(&mut self) {
-        self.say(Command::Flip { delay: NOW });
+        self.say(Command::Flip {
+            delay: NOW,
+            by: Control::Hotkey,
+        });
     }
 
     fn preset(&mut self, mode: Mode) {

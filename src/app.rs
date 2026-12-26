@@ -13,7 +13,7 @@ use futures::{
 };
 use gpui::{AppContext, AsyncApp, Entity, QuitMode, WindowingRequest};
 use vstretch_core::{
-    engine::{self, Command, Event, Handle, Restart, Snapshot, Start},
+    engine::{self, Command, Control, Event, Handle, Restart, Snapshot, Start},
     platform,
 };
 use vstretch_settings::Model;
@@ -149,6 +149,7 @@ async fn follow(
             }
             Signal::Tray(Action::Flip) => engine.send(Command::Flip {
                 delay: Duration::ZERO,
+                by: Control::Tray,
             }),
             Signal::Tray(Action::InstallUpdate) => engine.send(Command::InstallUpdate),
             Signal::Tray(Action::Quit) => engine.send(Command::Quit),

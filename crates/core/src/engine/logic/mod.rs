@@ -7,6 +7,7 @@
 //! - [`automatic`]: games opening and closing, and coming back from sleep.
 //! - [`settings`]: the settings file, the hotkey and starting with Windows.
 //! - [`updates`]: looking for a new version and restarting into it.
+//! - [`usage`]: noticing what goes into the anonymous usage data.
 
 mod automatic;
 mod settings;
@@ -15,6 +16,7 @@ mod system;
 #[cfg(test)]
 mod tests;
 mod updates;
+mod usage;
 
 use std::{
     fmt::Display,
@@ -22,8 +24,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Command, HotkeyProblem, Notice, Snapshot, Target, Update};
+use super::{Command, Control, HotkeyProblem, Notice, Snapshot, Target, Update};
 use crate::{
+    analytics::{Cause, Event},
     autostretch::AutoStretch,
     config::{Config, Profile},
     display::{Mode, Screen, Size},
@@ -34,6 +37,7 @@ use crate::{
 pub(super) use automatic::Games;
 pub(super) use system::{Keys, System};
 use updates::Updates;
+use usage::Usage;
 
 /// How long a problem stays in the status line.
 const NOTICE_TIME: Duration = Duration::from_secs(5);
@@ -73,6 +77,7 @@ pub(super) struct Engine<S> {
     hotkey_problem: Option<HotkeyProblem>,
     starts_with_windows: bool,
     updates: Updates,
+    usage: Usage,
 
     leaving: Option<Leave>,
     /// The last Quit could not go native. The next one leaves anyway.
@@ -104,10 +109,12 @@ impl<S: System> Engine<S> {
             hotkey_problem: None,
             starts_with_windows,
             updates,
+            usage: Usage::default(),
             leaving: None,
             quit_refused: false,
             published: None,
         };
+        engine.usage = Usage::new(engine.is_stretched());
         engine.hotkey_problem = engine.register_hotkey();
         engine.remember_for_sleep();
         engine
@@ -156,8 +163,9 @@ impl<S: System> Engine<S> {
         if command != Command::Quit {
             self.quit_refused = false;
         }
+        let before = self.config.clone();
         match command {
-            Command::Flip { delay } => self.flip(delay),
+            Command::Flip { delay, by } => self.flip(delay, Cause::By(by)),
             Command::Preset(size) => self.pick(size),
             Command::Custom(size) => self.pick_custom(size),
             Command::NativeSize(size) => self.set_native_size(size),
@@ -169,11 +177,16 @@ impl<S: System> Engine<S> {
             Command::Hotkey(text) => self.set_hotkey(&text),
             Command::RecordHotkey(on) => self.record_hotkey(on),
             Command::StartWithWindows(on) => self.set_start_with_windows(on),
+            Command::ShareUsage(on) => self.set_share_usage(on),
             Command::CheckForUpdates => self.check_for_updates(),
             Command::InstallUpdate => self.install_update(),
-            Command::Refresh => self.refresh(),
+            Command::Refresh => {
+                self.note(Event::WindowOpened);
+                self.refresh();
+            }
             Command::Quit => self.quit(),
         }
+        self.note_changes(&before);
         self.settle();
     }
 
@@ -183,8 +196,11 @@ impl<S: System> Engine<S> {
         if self.recording || !self.config.hotkey_enabled {
             return;
         }
-        let delay = Duration::ZERO;
-        self.command(Command::Flip { delay }, sent);
+        let flip = Command::Flip {
+            delay: Duration::ZERO,
+            by: Control::Hotkey,
+        };
+        self.command(flip, sent);
     }
 
     /// When [`Engine::run_due`] has something to do.
@@ -225,6 +241,7 @@ impl<S: System> Engine<S> {
     /// next, then tells the tray and the window.
     fn settle(&mut self) {
         self.remember_for_sleep();
+        self.note_screen();
         self.publish();
     }
 
@@ -263,6 +280,10 @@ impl<S: System> Engine<S> {
             notice: self.notice.map(|(notice, _)| notice),
             hotkey_problem: self.hotkey_problem,
             starts_with_windows: self.starts_with_windows,
+            shares_usage: self
+                .system
+                .can_share_usage()
+                .then_some(self.config.share_usage),
             update: self.updates.shown.clone(),
         }
     }
@@ -270,6 +291,7 @@ impl<S: System> Engine<S> {
     /// Shows a problem for a while, and keeps its cause for the bug report.
     pub(super) fn fail(&mut self, notice: Notice, cause: impl Display) {
         last_error::record(&cause);
+        self.note(Event::Problem(notice));
         self.notice = Some((notice, self.system.now() + NOTICE_TIME));
     }
 

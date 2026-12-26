@@ -11,7 +11,10 @@ fn rate(mode: Mode, refresh: u32) -> Mode {
 fn a_flip_says_so_first_and_waits_for_the_switch_to_move() {
     let mut pc = Pc::new();
     let delay = Duration::from_millis(150);
-    pc.say(Command::Flip { delay });
+    pc.say(Command::Flip {
+        delay,
+        by: Control::Window,
+    });
     assert_eq!(pc.latest.switching, Some(Target::Stretch));
     assert!(!pc.latest.stretched, "only Windows can confirm that");
     assert_eq!(pc.did_to_windows(), []);
@@ -23,7 +26,10 @@ fn a_flip_says_so_first_and_waits_for_the_switch_to_move() {
     assert!(pc.latest.stretched);
     assert_eq!(pc.latest.switching, None);
 
-    pc.say(Command::Flip { delay });
+    pc.say(Command::Flip {
+        delay,
+        by: Control::Window,
+    });
     assert_eq!(pc.latest.switching, Some(Target::Native));
     assert!(pc.latest.stretched, "still on screen");
     pc.pass(delay);
@@ -39,7 +45,10 @@ fn a_flip_changes_the_status_once() {
     let delay = Duration::from_millis(150);
     for (from, to) in [(&native, &wide), (&wide, &native)] {
         pc.did_to_windows();
-        pc.say(Command::Flip { delay });
+        pc.say(Command::Flip {
+            delay,
+            by: Control::Window,
+        });
         assert_eq!(&pc.latest.status(), from);
         pc.pass(delay);
         let mut said = pc.statuses();
@@ -53,7 +62,10 @@ fn flips_and_presets_while_switching_are_dropped() {
     let mut pc = Pc::new();
     let delay = Duration::from_millis(150);
     let before = pc.world().now;
-    pc.say(Command::Flip { delay });
+    pc.say(Command::Flip {
+        delay,
+        by: Control::Window,
+    });
     pc.flip();
     pc.preset(SMALL);
     pc.say(Command::Custom(SMALL.size()));
@@ -63,7 +75,13 @@ fn flips_and_presets_while_switching_are_dropped() {
 
     // These were sent while the screen was black, and read only afterwards.
     let during = before + delay + SWITCH_TIME / 2;
-    pc.say_at(Command::Flip { delay: NOW }, during);
+    pc.say_at(
+        Command::Flip {
+            delay: NOW,
+            by: Control::Hotkey,
+        },
+        during,
+    );
     pc.say_at(Command::Preset(SMALL.size()), during);
     pc.engine.hotkey_pressed(during);
     assert_eq!(pc.did_to_windows(), []);
@@ -208,7 +226,10 @@ fn a_new_action_takes_the_notice_away() {
     pc.world().refused.push(WIDE);
     pc.flip();
     let delay = Duration::from_millis(150);
-    pc.say(Command::Flip { delay });
+    pc.say(Command::Flip {
+        delay,
+        by: Control::Window,
+    });
     assert_eq!(pc.notice(), None);
     pc.pass(delay);
     assert!(pc.notice().is_some());
@@ -356,6 +377,7 @@ fn quit_during_the_delay_forgets_the_flip() {
     let mut pc = Pc::new();
     pc.say(Command::Flip {
         delay: Duration::from_millis(150),
+        by: Control::Window,
     });
     pc.say(Command::Quit);
     assert_eq!(pc.did_to_windows(), []);
@@ -379,6 +401,7 @@ fn a_native_set_during_the_delay_does_not_overtake_the_flip() {
     let mut pc = Pc::new();
     pc.say(Command::Flip {
         delay: Duration::from_millis(150),
+        by: Control::Window,
     });
     pc.say(Command::NativeSize(Some(FULL_HD.size())));
     let did = pc.did_to_windows();

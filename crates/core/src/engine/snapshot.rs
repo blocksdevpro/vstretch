@@ -38,6 +38,8 @@ pub struct Snapshot {
     pub hotkey_problem: Option<HotkeyProblem>,
     /// What Windows has registered, not only what was asked for.
     pub starts_with_windows: bool,
+    /// Whether anonymous usage data is shared. `None` in builds that can't.
+    pub shares_usage: Option<bool>,
     pub update: Update,
 }
 
@@ -160,6 +162,7 @@ mod tests {
             notice: None,
             hotkey_problem: None,
             starts_with_windows: true,
+            shares_usage: Some(true),
             update: Update::Latest,
         }
     }

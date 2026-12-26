@@ -37,6 +37,7 @@ impl From<LegacyConfig> for Config {
             start_with_windows: None,
             hotkey: Config::default().hotkey,
             hotkey_enabled: Config::default().hotkey_enabled,
+            share_usage: Config::default().share_usage,
         }
     }
 }

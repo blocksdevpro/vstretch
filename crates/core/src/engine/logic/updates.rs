@@ -5,7 +5,11 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use super::{Engine, Leave, System, Target, Update};
-use crate::{last_error, update::Release};
+use crate::{
+    analytics::{Cause, Event},
+    last_error,
+    update::Release,
+};
 
 /// How often to look without being asked.
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -106,6 +110,9 @@ impl<S: System> Engine<S> {
         let version = version.clone();
         if let Err(error) = &result {
             last_error::record(&format!("installing {version}: {error:#}"));
+            self.note(Event::UpdateFailed {
+                to: version.clone(),
+            });
         }
         if self.updates.quitting {
             self.leaving = Some(Leave::Quit);
@@ -142,6 +149,8 @@ impl<S: System> Engine<S> {
         {
             last_error::record(&format!("going native before a restart: {error:#}"));
         }
+        self.usage.cause = Some(Cause::Update);
+        self.note_screen();
         self.leaving = Some(Leave::Restart { show_window });
     }
 }

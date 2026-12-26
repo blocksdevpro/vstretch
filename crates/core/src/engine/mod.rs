@@ -22,6 +22,15 @@ use crate::{
     recovery,
 };
 
+/// Where a person flips the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// The Stretch switch.
+    Window,
+    Tray,
+    Hotkey,
+}
+
 /// Something a person asked for in the tray or the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -31,6 +40,7 @@ pub enum Command {
     /// after `delay`, which gives the window's switch time to move first.
     Flip {
         delay: Duration,
+        by: Control,
     },
     /// Picks the size to stretch to, and switches to it when stretched now.
     /// A size the monitor refuses leaves the old one saved and on screen.
@@ -52,6 +62,8 @@ pub enum Command {
     /// Releases the hotkey while the window listens for new keys.
     RecordHotkey(bool),
     StartWithWindows(bool),
+    /// Anonymous usage data. Turning it off also deletes what was collected.
+    ShareUsage(bool),
     CheckForUpdates,
     /// Installs the update in [`Update::Ready`], then asks to restart.
     InstallUpdate,

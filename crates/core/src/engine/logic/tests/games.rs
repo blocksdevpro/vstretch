@@ -142,7 +142,10 @@ fn a_refused_stretch_for_a_game_is_tried_once() {
 fn games_and_changes_wait_for_an_announced_flip() {
     let mut pc = Pc::new();
     let delay = Duration::from_millis(150);
-    pc.say(Command::Flip { delay });
+    pc.say(Command::Flip {
+        delay,
+        by: Control::Window,
+    });
     pc.play(CS2);
     assert_eq!(pc.did_to_windows(), []);
     pc.pass(delay);

@@ -11,6 +11,7 @@ use anyhow::Result;
 
 use super::{Mail, hotkey::Hotkey};
 use crate::{
+    analytics,
     config::{Config, Profile},
     display::{self, Mode, Screen, Stretched},
     engine::{
@@ -26,22 +27,28 @@ use crate::{
 pub(super) struct Windows {
     pub(super) hotkey: Hotkey,
     pub(super) on_event: Rc<dyn Fn(Event)>,
+    pub(super) background: Background,
+}
+
+/// Runs slow things on threads of their own and mails back what came out.
+#[derive(Clone)]
+pub(super) struct Background {
     pub(super) mail: Sender<Mail>,
     /// Tells the engine thread that there is mail.
     pub(super) signal: Arc<Signal>,
 }
 
-impl Windows {
-    /// Runs something slow on a thread of its own and mails back the result. A
-    /// panic there ends the whole app like any other, and the app starts again.
-    fn in_background<T: 'static>(
+impl Background {
+    /// A panic in `work` ends the whole app like any other, and the app starts
+    /// again.
+    pub(super) fn run<T: 'static>(
         &self,
         work: impl FnOnce() -> Result<T> + Send + 'static,
         reply: fn(Result<T>) -> Mail,
     ) {
         let (mail, signal) = (self.mail.clone(), self.signal.clone());
         let started = thread::Builder::new()
-            .name("vstretch-update".into())
+            .name("vstretch-network".into())
             .spawn(move || {
                 let _ = mail.send(reply(work()));
                 signal.set();
@@ -100,12 +107,17 @@ impl System for Windows {
         startup::set_enabled(on)
     }
 
+    fn can_share_usage(&self) -> bool {
+        analytics::KEY.is_some()
+    }
+
     fn check_for_update(&mut self) {
-        self.in_background(update::check, Mail::Checked);
+        self.background.run(update::check, Mail::Checked);
     }
 
     fn install_update(&mut self, release: Release) {
-        self.in_background(move || update::install(&release), Mail::Installed);
+        self.background
+            .run(move || update::install(&release), Mail::Installed);
     }
 
     fn publish(&mut self, snapshot: Arc<Snapshot>) {

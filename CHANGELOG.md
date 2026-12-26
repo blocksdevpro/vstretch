@@ -19,6 +19,7 @@ vstretch has a real window now. Your settings from 1.x are kept.
 - Change the hotkey by pressing the new keys in the window
 - Set the native resolution, its refresh rate and the stretched refresh rate from a list of what your monitor offers
 - Copy details for a bug report from the General page
+- Anonymous usage data, to see what works on which hardware and what to fix first. It is on by default, and you can turn it off on the General page. The README lists everything that is sent
 - A tray icon that turns wide and orange while the screen is stretched
 - The installer opens vstretch after a first installation. Use `-NoLaunch` to skip that
 

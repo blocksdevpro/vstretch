@@ -88,6 +88,13 @@ pub struct Config {
     /// When false the hotkey is not registered, but its text is kept.
     #[serde(default = "hotkey_enabled_default")]
     pub hotkey_enabled: bool,
+    /// Anonymous usage data. README.md lists what it is.
+    #[serde(default = "share_usage_default")]
+    pub share_usage: bool,
+}
+
+fn share_usage_default() -> bool {
+    true
 }
 
 fn auto_stretch_default() -> bool {
@@ -105,6 +112,7 @@ impl Default for Config {
             start_with_windows: None,
             hotkey: hotkey_default(),
             hotkey_enabled: hotkey_enabled_default(),
+            share_usage: share_usage_default(),
         }
     }
 }

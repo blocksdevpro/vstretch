@@ -21,6 +21,7 @@ winreg = "0.55"
 windows = { workspace = true, features = [
     "Win32_Devices_Display",
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_Networking_WinHttp",
     "Win32_Security",

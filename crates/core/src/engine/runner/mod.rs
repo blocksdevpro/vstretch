@@ -37,6 +37,7 @@ use super::{
     logic::{Engine, Leave},
 };
 use crate::{
+    analytics::{self, Analytics},
     config::Config,
     last_error,
     platform::{self, OwnedHandle, Signal},
@@ -47,7 +48,7 @@ use crate::{
 use files::{ExecutableFile, SettingsFile};
 use games::GameWatch;
 use hotkey::Hotkey;
-use system::Windows;
+use system::{Background, Windows};
 use window::Window;
 
 /// What other threads send to the engine.
@@ -56,6 +57,8 @@ pub(super) enum Mail {
     Command(Command, Instant),
     Checked(Result<Option<Release>>),
     Installed(Result<()>),
+    /// What PostHog said to the last request.
+    Reported(Result<analytics::Answer>),
 }
 
 pub(super) fn start(quiet: bool, on_event: impl Fn(Event) + Send + 'static) -> Result<Start> {
@@ -93,6 +96,8 @@ fn run(quiet: bool, on_event: Rc<dyn Fn(Event)>, ready: &Sender<Result<Start>>) 
 /// Dropped from top to bottom: the hotkey before its window, the lock last.
 struct Runner {
     engine: Engine<Windows>,
+    analytics: Analytics,
+    background: Background,
     games: GameWatch,
     power: PowerWatcher,
     settings: SettingsFile,
@@ -135,23 +140,36 @@ impl Runner {
         // Windows renames a running executable to replace it, so ask now.
         let executable_path = std::env::current_exe().context("locate vstretch.exe")?;
         recovery::recover().context("recover interrupted display session")?;
+        let had_settings = path.exists();
         let mut config = Config::load_or_init()?;
         let startup = startup::initialize(&mut config);
 
         let signal = Arc::new(Signal::new()?);
         let (sender, mail) = mpsc::channel();
         let window = Window::open()?;
-        let system = Windows {
-            hotkey: Hotkey::new(window.handle()),
-            on_event: on_event.clone(),
+        let background = Background {
             mail: sender.clone(),
             signal: signal.clone(),
         };
+        let system = Windows {
+            hotkey: Hotkey::new(window.handle()),
+            on_event: on_event.clone(),
+            background: background.clone(),
+        };
+        let (analytics, news) = Analytics::open(
+            analytics::KEY,
+            path.parent().context("no folder for the settings")?,
+            config.share_usage,
+            had_settings,
+            Instant::now(),
+        );
         let mut games = GameWatch::default();
         games.list_now();
         games.foreground_changed(Instant::now());
         let mut runner = Self {
             engine: Engine::new(system, config),
+            analytics,
+            background,
             games,
             power: PowerWatcher::new(signal.clone()),
             settings: SettingsFile::watch(path),
@@ -165,6 +183,9 @@ impl Runner {
             _session: DisplaySession,
             _instance: instance,
         };
+        for event in news {
+            runner.engine.note(event);
+        }
         if let Err(error) = startup {
             let cause = format!("start with Windows: {error:#}");
             runner.engine.fail(Notice::CantChangeStartup, cause);
@@ -212,6 +233,7 @@ impl Runner {
 
         let due = [
             self.engine.next_due(),
+            self.analytics.next_due(),
             self.games.next_due(),
             self.settings.next_due(),
             self.executable.as_ref().and_then(ExecutableFile::next_due),
@@ -283,6 +305,7 @@ impl Runner {
                 }
                 Mail::Checked(found) => self.engine.update_checked(found),
                 Mail::Installed(result) => self.engine.update_installed(result),
+                Mail::Reported(answer) => self.analytics.answered(answer, Instant::now()),
             }
         }
         self.engine.run_due();
@@ -292,6 +315,24 @@ impl Runner {
             && !self.engine.executable_replaced()
         {
             file.look_again(now);
+        }
+        self.report();
+    }
+
+    /// Hands over what the rules noticed. Comes last, so that it never holds up
+    /// the screen.
+    fn report(&mut self) {
+        let now = Instant::now();
+        self.analytics.allow(self.engine.shares_usage(), now);
+        if self.analytics.is_new_day(now) {
+            self.engine.note_day();
+        }
+        let monitor = self.engine.monitor();
+        for event in self.engine.take_events() {
+            self.analytics.collect(&event, monitor, now);
+        }
+        if let Some(request) = self.analytics.save_and_send(now) {
+            self.background.run(move || request.send(), Mail::Reported);
         }
     }
 

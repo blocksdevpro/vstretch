@@ -79,6 +79,7 @@ pub fn snapshot(native: (u32, u32), refresh: u32, offer: Offer) -> Snapshot {
         notice: None,
         hotkey_problem: None,
         starts_with_windows: true,
+        shares_usage: Some(true),
         update: Update::Latest,
     }
 }
