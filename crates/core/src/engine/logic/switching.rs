@@ -8,10 +8,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 
-use super::{Engine, Leave, Notice, System, Target, last_error};
+use super::{Engine, Leave, Notice, System, Target};
 use crate::{
     config::{Config, Profile},
     display::{self, Mode, Size},
+    last_error,
 };
 
 impl<S: System> Engine<S> {
@@ -265,10 +266,16 @@ impl<S: System> Engine<S> {
         Ok(())
     }
 
-    /// Stretches to `profile` and makes sure the screen really shows it.
+    /// Stretches to `profile` and makes sure the screen really shows it. Black
+    /// bars around it are only worth a notice: the size itself is right.
     pub(super) fn show_stretch(&mut self, profile: &Profile) -> Result<Mode> {
         let mode = self.stretch_mode(profile);
-        let applied = self.change(Target::Stretch, |system| system.stretch(mode))?;
+        let mut bars = false;
+        let applied = self.change(Target::Stretch, |system| {
+            let stretched = system.stretch(mode)?;
+            bars = stretched.bars;
+            Ok(stretched.mode)
+        })?;
         ensure!(
             applied.size_eq(mode),
             "Windows applied {} instead of {}",
@@ -276,6 +283,14 @@ impl<S: System> Engine<S> {
             mode.label()
         );
         self.shown = Some(applied.size());
+        self.notice = None;
+        if bars {
+            let hint = self.screen.vendor.unsupported_mode_hint();
+            self.fail(
+                Notice::CantFill,
+                format!("black bars around {}: {hint}", applied.label()),
+            );
+        }
         Ok(applied)
     }
 
@@ -295,7 +310,7 @@ impl<S: System> Engine<S> {
             return;
         }
         let result = self.change(kind, |system| match kind {
-            Target::Stretch => system.stretch(before),
+            Target::Stretch => Ok(system.stretch(before)?.mode),
             Target::Native => system.give_back(before),
         });
         match result {

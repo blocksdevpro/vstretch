@@ -13,6 +13,7 @@ vstretch has a real window now. Your settings from 1.x are kept.
 
 - A settings window with five pages: Presets, Display, Games, Hotkeys and General. It follows the Windows light or dark mode, and it only exists while it is open
 - A Stretch switch in the window, with a line that says what your screen shows right now, including the game it is stretched for
+- Rest the pointer on a page, the Stretch switch or a window button to see what it does and its keys
 - Presets grouped by shape, with how much wider each one looks on your monitor
 - Custom sizes. vstretch checks that your monitor offers the size, and remembers it
 - Change the hotkey by pressing the new keys in the window
@@ -27,7 +28,9 @@ vstretch has a real window now. Your settings from 1.x are kept.
 - Opening vstretch while it is already running opens its window
 - Quitting goes native, also after you stretched by hand
 - Sizes your monitor doesn't offer are listed at the end of the Presets page, with a hint on how to add them
-- Updates are installed from the General page or the tray menu
+- Updates are installed from the General page or the tray menu. They now use Windows' own networking, with its proxy settings, which also makes the app smaller
+- `vstretch --auto` follows the same rule as the switch: from a size that is neither native nor your stretch, it stretches
+- Switching starts sooner, because the list of modes is only read again when the monitor may have changed
 - Building from source needs Rust 1.100. The source is now split into `crates/core`, `crates/ui`, `crates/settings` and the app itself
 
 ### Removed
@@ -38,6 +41,8 @@ vstretch has a real window now. Your settings from 1.x are kept.
 ### Fixed
 
 - A preset your monitor refuses is no longer saved. The old one stays
+- Going native after a stretch with a lower refresh rate brings back the full rate of your monitor
+- vstretch says so when the graphics driver leaves black bars around a stretch
 - Changing the preset during a game no longer stops vstretch from going native when the game closes
 
 ## [1.4.1] - 2026-12-10

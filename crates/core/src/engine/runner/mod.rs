@@ -33,11 +33,12 @@ use windows::{
 };
 
 use super::{
-    Command, Event, Handle, Notice, Restart, Start, last_error,
+    Command, Event, Handle, Notice, Restart, Start,
     logic::{Engine, Leave},
 };
 use crate::{
     config::Config,
+    last_error,
     platform::{self, OwnedHandle, Signal},
     recovery, startup,
     update::Release,

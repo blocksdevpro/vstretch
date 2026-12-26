@@ -1,9 +1,10 @@
 //! Settings that don't touch the display: they show at once and save after.
 
-use super::{Engine, HotkeyProblem, Notice, System, last_error};
+use super::{Engine, HotkeyProblem, Notice, System};
 use crate::{
     autostretch::AutoStretch,
     config::{Config, hotkey},
+    last_error,
 };
 
 impl<S: System> Engine<S> {

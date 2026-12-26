@@ -5,7 +5,6 @@
 //! [`Command`] and draw the latest [`Snapshot`], so both always agree and
 //! nothing slow can hold up the window.
 
-mod last_error;
 mod logic;
 mod report;
 mod runner;

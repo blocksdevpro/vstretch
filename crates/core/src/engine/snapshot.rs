@@ -51,6 +51,8 @@ pub enum Target {
 pub enum Notice {
     /// The monitor or its driver refused this size. The old one is kept.
     CantUse(Size),
+    /// The size is on screen, but the driver left black bars around it.
+    CantFill,
     CantGoNative,
     /// Windows didn't say what native is, so there is no way back.
     NativeUnknown,
@@ -86,13 +88,11 @@ impl Snapshot {
         self.config.stretch.size()
     }
 
-    /// The line under the Stretch switch, also used by the tray's tooltip.
+    /// The line under the Stretch switch, also used by the tray's tooltip. While
+    /// the display is changing it still says what was there before.
     pub fn status(&self) -> String {
         if let Some(notice) = self.notice {
             return notice.text();
-        }
-        if self.switching.is_some() {
-            return "Switching…".into();
         }
         let Some(current) = self.current else {
             return "Can’t read your screen".into();
@@ -119,6 +119,7 @@ impl Notice {
     fn text(self) -> String {
         match self {
             Self::CantUse(size) => format!("Can’t use {size}"),
+            Self::CantFill => "Can’t fill the screen".into(),
             Self::CantGoNative => "Can’t go native".into(),
             Self::NativeUnknown => "Can’t tell what native is".into(),
             Self::CantSave => "Can’t save settings".into(),
@@ -175,7 +176,7 @@ mod tests {
         now.stretched_for = Some(&GAMES[1]);
         assert_eq!(now.status(), "1920\u{a0}×\u{a0}1440 in CS2");
         now.switching = Some(Target::Native);
-        assert_eq!(now.status(), "Switching…");
+        assert_eq!(now.status(), "1920\u{a0}×\u{a0}1440 in CS2");
         now.notice = Some(Notice::CantUse(Size::new(1440, 1080)));
         assert_eq!(now.status(), "Can’t use 1440\u{a0}×\u{a0}1080");
     }

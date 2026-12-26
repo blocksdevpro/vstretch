@@ -22,12 +22,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Command, HotkeyProblem, Notice, Snapshot, Target, Update, last_error};
+use super::{Command, HotkeyProblem, Notice, Snapshot, Target, Update};
 use crate::{
     autostretch::AutoStretch,
     config::{Config, Profile},
     display::{Mode, Screen, Size},
     game::Game,
+    last_error,
     wake::{PowerEvents, WakeRestore},
 };
 pub(super) use automatic::Games;
@@ -283,20 +284,16 @@ impl<S: System> Engine<S> {
 
     /// The desktop has its native size. Its rate can still be another one.
     fn is_native(&self) -> bool {
-        match (self.screen.current, self.native()) {
-            (Some(current), Some(native)) => current.size_eq(native),
-            _ => false,
-        }
+        self.screen.is_native(self.config.native.as_ref())
     }
 
-    /// Windows shows a stretch size now. Any other size that isn't native was
-    /// picked elsewhere, and is neither.
+    /// Windows shows the picked size now, or another one that vstretch put there.
     fn is_stretched(&self) -> bool {
-        let Some(current) = self.screen.current else {
-            return false;
-        };
-        let size = current.size();
-        !self.is_native() && (size == self.config.stretch.size() || self.shown == Some(size))
+        let native = self.config.native.as_ref();
+        [Some(self.config.stretch.size()), self.shown]
+            .into_iter()
+            .flatten()
+            .any(|size| self.screen.is_stretched(size, native))
     }
 
     fn read_screen(&mut self) {

@@ -18,7 +18,7 @@ use anyhow::{Result, ensure};
 use super::{Engine, Games, Keys, System};
 use crate::{
     config::{Config, Profile},
-    display::{GpuVendor, Mode, Screen, Size},
+    display::{GpuVendor, Mode, Screen, Size, Stretched},
     engine::{Command, Notice, Snapshot, Target},
     game::{GAMES, Game},
     update::Release,
@@ -67,6 +67,10 @@ struct World {
     refused: Vec<Mode>,
     /// What a refused change leaves on screen, if not what was there.
     leaves: Option<Mode>,
+    /// The driver keeps the shape of the picture.
+    bars: bool,
+    /// How often everything about the display was read.
+    looks: usize,
     saving_fails: bool,
     /// Keys another app holds.
     taken: Vec<Keys>,
@@ -98,7 +102,8 @@ impl System for Fake {
     }
 
     fn screen(&mut self) -> Screen {
-        let world = self.0.borrow();
+        let mut world = self.0.borrow_mut();
+        world.looks += 1;
         Screen {
             current: world.current,
             panel: world.panel,
@@ -114,10 +119,13 @@ impl System for Fake {
         self.0.borrow().current
     }
 
-    fn stretch(&mut self, mode: Mode) -> Result<Mode> {
+    fn stretch(&mut self, mode: Mode) -> Result<Stretched> {
         let mut world = self.0.borrow_mut();
         world.did.push(Did::Stretch(mode));
-        world.show(mode)
+        Ok(Stretched {
+            mode: world.show(mode)?,
+            bars: world.bars,
+        })
     }
 
     fn go_native(&mut self, native: Mode, _stretch: &Profile) -> Result<Mode> {
@@ -199,6 +207,8 @@ impl Pc {
             panel: Some(NATIVE),
             refused: Vec::new(),
             leaves: None,
+            bars: false,
+            looks: 0,
             saving_fails: false,
             taken: Vec::new(),
             held: None,
@@ -303,6 +313,15 @@ impl Pc {
             .into_iter()
             .filter(|did| !matches!(did, Did::Publish(_) | Did::Check))
             .collect()
+    }
+
+    /// The status line of every snapshot since [`Pc::did_to_windows`].
+    fn statuses(&self) -> Vec<String> {
+        let published = |did: &Did| match did {
+            Did::Publish(snapshot) => Some(snapshot.status()),
+            _ => None,
+        };
+        self.did().iter().filter_map(published).collect()
     }
 
     fn screen(&self) -> Option<Mode> {

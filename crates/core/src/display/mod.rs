@@ -133,6 +133,20 @@ impl Screen {
         native_mode(by_hand, self.panel, &self.modes)
     }
 
+    /// The desktop has its native size. Its rate can still be another one.
+    pub fn is_native(&self, by_hand: Option<&Profile>) -> bool {
+        match (self.current, self.native(by_hand)) {
+            (Some(current), Some(native)) => current.size_eq(native),
+            _ => false,
+        }
+    }
+
+    /// Windows shows `stretch` now. Any other size that isn't native was picked
+    /// elsewhere, and is neither.
+    pub fn is_stretched(&self, stretch: Size, by_hand: Option<&Profile>) -> bool {
+        !self.is_native(by_hand) && self.current.map(Mode::size) == Some(stretch)
+    }
+
     /// The mode to ask for when stretching to `profile`.
     pub fn stretch(&self, profile: &Profile, native: Option<&Profile>) -> Mode {
         stretch_mode(profile, native, self.panel, &self.modes)
@@ -220,10 +234,22 @@ pub fn change_mode(mode: Mode) -> Result<Mode> {
     crate::recovery::change(mode, None)
 }
 
+/// What Windows made of a stretch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stretched {
+    pub mode: Mode,
+    /// The driver kept the shape of the picture, so there are black bars.
+    pub bars: bool,
+}
+
 /// Shows `mode` across the whole panel and returns what Windows really applied.
-pub fn stretch(mode: Mode) -> Result<Mode> {
+pub fn stretch(mode: Mode) -> Result<Stretched> {
     // A 4:3 resolution alone can preserve its aspect ratio and leave side bars.
-    crate::recovery::change(mode, Some(win32::STRETCH_SCALING))
+    let mode = crate::recovery::change(mode, Some(win32::STRETCH_SCALING))?;
+    Ok(Stretched {
+        mode,
+        bars: win32::has_bars(),
+    })
 }
 
 /// Only an explicit Native choice repairs a stretch default saved by old versions.
@@ -231,20 +257,18 @@ pub fn restore_native(mode: Mode, stretch: &Profile) -> Result<Mode> {
     crate::recovery::restore_native(mode, stretch)
 }
 
-/// Stretches when native, and goes native from anything else.
+/// Goes native when stretched, and stretches from anything else, like the switch
+/// in the window.
 pub fn toggle(profile: &Profile, native_by_hand: Option<&Profile>) -> Result<Mode> {
     let screen = Screen::read();
     // Stretching without a way back would strand the desktop.
     let native = screen
         .native(native_by_hand)
         .context("could not detect native resolution")?;
-    let current = screen
-        .current
-        .context("could not read the current resolution")?;
-    if current.size_eq(native) {
-        stretch(screen.stretch(profile, native_by_hand))
-    } else {
+    if screen.is_stretched(profile.size(), native_by_hand) {
         restore_native(native, profile)
+    } else {
+        Ok(stretch(screen.stretch(profile, native_by_hand))?.mode)
     }
 }
 
@@ -314,6 +338,24 @@ mod tests {
             native_mode(Some(&by_hand), None, &[]),
             Some(mode(1920, 1080, FALLBACK_REFRESH_HZ))
         );
+    }
+
+    #[test]
+    fn a_size_picked_elsewhere_is_neither_native_nor_stretched() {
+        let stretch = Size::new(1440, 1080);
+        let showing = |current| {
+            let screen = Screen {
+                current,
+                panel: Some(PANEL),
+                modes: Arc::new([]),
+                vendor: GpuVendor::Other,
+            };
+            (screen.is_native(None), screen.is_stretched(stretch, None))
+        };
+        assert_eq!(showing(Some(mode(2560, 1440, 60))), (true, false));
+        assert_eq!(showing(Some(mode(1440, 1080, 60))), (false, true));
+        assert_eq!(showing(Some(mode(1280, 720, 60))), (false, false));
+        assert_eq!(showing(None), (false, false));
     }
 
     #[test]

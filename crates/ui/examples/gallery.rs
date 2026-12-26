@@ -12,13 +12,12 @@ use std::time::Duration;
 
 use gpui::{
     App, Bounds, ClickEvent, Context, Entity, FocusHandle, FontWeight, IntoElement, Render,
-    SharedString, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
-    prelude::*, px, size,
+    SharedString, Subscription, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use vstretch_ui::{
     ActiveTheme, Assets, Button, Card, ChoiceRow, Dialog, Expander, FadeText, IconName, LinkButton,
     NavList, NumberInput, Page, PageHeader, Row, SectionLabel, Select, StretchSwitch, Switch,
-    Theme, motion, theme,
+    TITLE_BAR_HEIGHT, Theme, TitleBar, motion, theme,
 };
 
 const HELP: &str = "\
@@ -142,13 +141,12 @@ impl Gallery {
                 this.page = page;
                 cx.notify();
             }));
-        let line = match (self.asked, self.stretched) {
-            (true, true) => "1920 × 1440",
-            (true, false) => "Stretching…",
-            (false, true) => "Going native…",
-            (false, false) => "Native until a game opens",
+        let line = if self.stretched {
+            "1920 × 1440"
+        } else {
+            "Native until a game opens"
         };
-        let stretch = StretchSwitch::new("stretch", self.asked, self.stretched)
+        let stretch = StretchSwitch::new("stretch", self.asked)
             .on_click(cx.processor(|this, (), _, cx| this.flip(cx)));
         div()
             .w(px(216.))
@@ -157,7 +155,8 @@ impl Gallery {
             .flex()
             .flex_col()
             .justify_between()
-            .p_2()
+            .px_2()
+            .pb_2()
             .child(
                 PAGES
                     .iter()
@@ -470,9 +469,9 @@ impl Render for Gallery {
         let theme = cx.theme();
         let dialog = self.dialog.as_ref().map(|fields| self.dialog(fields, cx));
         div()
-            .relative()
             .size_full()
             .flex()
+            .flex_col()
             .bg(theme.frame)
             .text_color(theme.text)
             .font_family(theme::FONT)
@@ -480,18 +479,27 @@ impl Render for Gallery {
             .text_size(theme::BODY.0)
             .line_height(theme::BODY.1)
             .track_focus(&self.focus)
-            .child(self.sidebar(cx))
+            .child(TitleBar)
             .child(
                 div()
+                    .relative()
                     .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .pr_2()
-                    .pb_2()
+                    .min_h_0()
+                    .w_full()
                     .flex()
-                    .child(self.page(cx)),
+                    .child(self.sidebar(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .pr_2()
+                            .pb_2()
+                            .flex()
+                            .child(self.page(cx)),
+                    )
+                    .children(dialog),
             )
-            .children(dialog)
     }
 }
 
@@ -500,13 +508,10 @@ fn open(page: usize, dialog: bool, pinned: Option<Theme>, cx: &mut App) -> anyho
     if let Some(theme) = pinned {
         theme::pin(theme, cx);
     }
-    let bounds = Bounds::centered(None, size(px(780.), px(448.)), cx);
+    let bounds = Bounds::centered(None, size(px(780.), px(TITLE_BAR_HEIGHT + 448.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("vstretch gallery".into()),
-            ..TitlebarOptions::default()
-        }),
+        titlebar: Some(TitleBar::options("vstretch gallery")),
         focus: false,
         ..WindowOptions::default()
     };

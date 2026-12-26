@@ -1,5 +1,7 @@
 //! Stretches for games, and brings a stretch back after sleep.
 
+use std::time::Duration;
+
 use super::{Engine, Notice, System, Target};
 use crate::{
     autostretch::{Action, GameActivity},
@@ -13,6 +15,9 @@ pub(in crate::engine) struct Games {
     pub(in crate::engine) running: Vec<&'static Game>,
     pub(in crate::engine) in_front: Option<&'static Game>,
 }
+
+/// How long after a switch a message about it can still arrive.
+const ECHO: Duration = Duration::from_secs(2);
 
 impl Games {
     fn activity(&self) -> GameActivity {
@@ -44,7 +49,15 @@ impl<S: System> Engine<S> {
     /// Windows says the display changed. It may have been vstretch, a game or
     /// the person: the state machine keeps its hands off what isn't its own.
     pub(in crate::engine) fn display_changed(&mut self) {
-        self.read_screen();
+        // Windows also reports vstretch's own changes. The monitor is the same
+        // then, so there is nothing to read that isn't known.
+        let now = self.system.now();
+        let is_echo = self.switched_at.is_some_and(|end| now < end + ECHO)
+            && self.screen.current.is_some()
+            && self.screen.current == self.system.current();
+        if !is_echo {
+            self.read_screen();
+        }
         self.follow_games();
         self.settle();
     }
@@ -84,10 +97,7 @@ impl<S: System> Engine<S> {
     fn stretch_again(&mut self) {
         let profile = self.config.stretch.clone();
         match self.show_stretch(&profile) {
-            Ok(applied) => {
-                self.auto.reapplied(applied);
-                self.notice = None;
-            }
+            Ok(applied) => self.auto.reapplied(applied),
             Err(error) => self.fail(
                 Notice::CantUse(profile.size()),
                 format!("stretching again after waking: {error:#}"),
@@ -118,10 +128,7 @@ impl<S: System> Engine<S> {
                 }
                 let profile = self.config.stretch.clone();
                 match self.show_stretch(&profile) {
-                    Ok(applied) => {
-                        self.auto.applied(desktop, applied);
-                        self.notice = None;
-                    }
+                    Ok(applied) => self.auto.applied(desktop, applied),
                     Err(error) => {
                         self.put_back(Some(desktop), Target::Native);
                         self.fail(

@@ -1,10 +1,14 @@
 //! The window as a whole, without a screen: what it remembers, what it tells
 //! the engine, and what it shows until the engine has answered.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use gpui::{
     AppContext as _, Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
+    point, px,
 };
 use vstretch_core::{
     config::Profile,
@@ -15,6 +19,7 @@ use vstretch_core::{
 use crate::{
     Model, PageName, SettingsView,
     fixtures::{self, OFFER_1440P},
+    status::is_on,
 };
 
 struct Window<'a> {
@@ -239,6 +244,68 @@ fn the_check_waits_for_the_engine(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_switch_moves_at_once_and_the_line_changes_once(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    let native = "Native until a game opens";
+    let shows = |window: &mut Window| {
+        window.view.read_with(window.cx, |view, cx| {
+            let snapshot = view.snapshot(cx);
+            (is_on(&snapshot), view.status_line(&snapshot))
+        })
+    };
+    let wait = |window: &mut Window, time| {
+        window.cx.executor().advance_clock(time);
+        window.cx.run_until_parked();
+    };
+    let almost = Duration::from_millis(900);
+    assert_eq!(shows(&mut window), (false, native.into()));
+
+    // Refused: the switch goes back, and the line says why.
+    window.change(|now| now.switching = Some(Target::Stretch));
+    assert_eq!(shows(&mut window), (true, native.into()));
+    let odd = fixtures::snapshot((1280, 720), 60, OFFER_1440P).current;
+    window.change(|now| {
+        // Moved half way, and on its way back.
+        now.switching = Some(Target::Native);
+        now.current = odd;
+    });
+    assert_eq!(shows(&mut window), (false, native.into()));
+    window.change(|now| {
+        now.switching = None;
+        now.current = now.native;
+        now.notice = Some(Notice::CantUse(Size::new(1920, 1440)));
+    });
+    let refused = "Can’t use 1920\u{a0}×\u{a0}1440";
+    assert_eq!(shows(&mut window), (false, refused.into()));
+    window.change(|now| now.notice = None);
+
+    // As long as most screens take, and then one that takes long.
+    for slow in [false, true] {
+        window.change(|now| now.switching = Some(Target::Stretch));
+        wait(&mut window, almost);
+        assert_eq!(shows(&mut window), (true, native.into()));
+        if slow {
+            wait(&mut window, almost);
+            assert_eq!(shows(&mut window), (true, "Switching…".into()));
+        }
+        window.change(|now| {
+            now.switching = None;
+            now.stretched = true;
+            now.current = fixtures::snapshot((1920, 1440), 180, OFFER_1440P).current;
+        });
+        let stretched = "1920\u{a0}×\u{a0}1440";
+        assert_eq!(shows(&mut window), (true, stretched.into()));
+        // The old timer has nothing left to say.
+        wait(&mut window, 2 * almost);
+        assert_eq!(shows(&mut window), (true, stretched.into()));
+        window.change(|now| {
+            now.stretched = false;
+            now.current = now.native;
+        });
+    }
+}
+
+#[gpui::test]
 fn only_sizes_missing_from_the_list_are_remembered(cx: &mut TestAppContext) {
     let window = open(cx);
     for (size, command) in [
@@ -253,5 +320,37 @@ fn only_sizes_missing_from_the_list_are_remembered(cx: &mut TestAppContext) {
         };
         window.view.update(window.cx, use_size);
         assert_eq!(window.sent(), [command]);
+    }
+}
+
+#[gpui::test]
+fn a_hint_waits_for_the_pointer_to_rest_and_stays_inside_the_window(cx: &mut TestAppContext) {
+    let window = open(cx);
+    let cx = window.cx;
+    let size = cx.update(|window, _| window.viewport_size());
+    let at = [
+        // Presets in the sidebar, the close button and the Stretch switch.
+        point(px(60.), px(60.)),
+        point(size.width - px(20.), px(20.)),
+        point(px(184.), size.height - px(47.)),
+    ];
+    for place in at {
+        cx.simulate_mouse_move(place, None, Modifiers::default());
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("hint").is_none(), "too early at {place:?}");
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        let hint = cx.debug_bounds("hint").expect("no hint");
+        assert!(!hint.contains(&place), "in the way at {place:?}");
+        assert!(hint.left() >= px(8.) && hint.right() <= size.width - px(8.));
+        assert!(hint.top() >= px(8.) && hint.bottom() <= size.height - px(8.));
+        // Away from everything that has one.
+        cx.simulate_mouse_move(point(px(300.), px(20.)), None, Modifiers::default());
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("hint").is_none(),
+            "still there after {place:?}"
+        );
     }
 }

@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use super::{Engine, Leave, System, Target, Update, last_error};
-use crate::update::Release;
+use super::{Engine, Leave, System, Target, Update};
+use crate::{last_error, update::Release};
 
 /// How often to look without being asked.
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);

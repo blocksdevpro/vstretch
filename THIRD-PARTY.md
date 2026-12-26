@@ -8,10 +8,9 @@ vstretch is under the [MIT license](LICENSE). `vstretch.exe` also contains work 
 | [Inter](https://github.com/rsms/inter) 4.001 | The window's typeface. Reduced to the characters it needs | 2016 The Inter Project Authors | [SIL Open Font License 1.1](crates/ui/fonts/LICENSE.txt) |
 | [Lucide](https://lucide.dev) | The window's icons | 2026 Lucide Icons and Contributors. Some icons are from Feather, 2013-present Cole Bemis | [ISC and MIT](crates/ui/icons/LICENSE.txt) |
 
-The other Rust crates are listed with their exact versions in [Cargo.lock](Cargo.lock). They use permissive licenses, mostly MIT or Apache-2.0, also BSD, ISC, Zlib and Unicode-3.0. Two are worth naming:
+The other Rust crates are listed with their exact versions in [Cargo.lock](Cargo.lock). They use permissive licenses, mostly MIT or Apache-2.0, also BSD, ISC, Zlib and Unicode-3.0. One is worth naming:
 
 - [option-ext](https://crates.io/crates/option-ext) is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). vstretch uses it unchanged. Its source is on that page.
-- [webpki-roots](https://crates.io/crates/webpki-roots), the certificates used to reach GitHub, is under [CDLA-Permissive-2.0](https://cdla.dev/permissive-2-0/).
 
 To list the license of every crate for the Windows build:
 

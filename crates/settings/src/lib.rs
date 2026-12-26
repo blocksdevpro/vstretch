@@ -29,7 +29,7 @@ use vstretch_core::{
     display::Size,
     engine::{Command, Handle, Snapshot},
 };
-use vstretch_ui::{ActiveTheme, theme};
+use vstretch_ui::{ActiveTheme, TITLE_BAR_HEIGHT, TitleBar, theme};
 
 pub use pages::PageName;
 
@@ -44,8 +44,9 @@ pub struct Model {
     pub engine: Handle,
 }
 
-/// The size of the window's content, in logical pixels.
-pub const WINDOW_SIZE: (f32, f32) = (780., 448.);
+/// The size of the window's content, in logical pixels. The title bar is part of
+/// it: open the window with [`TitleBar::options`].
+pub const WINDOW_SIZE: (f32, f32) = (780., TITLE_BAR_HEIGHT + 448.);
 
 /// Outlives the window, so opening it again comes back to the same page.
 #[derive(Default)]
@@ -66,6 +67,7 @@ pub struct SettingsView {
     shows_missing: bool,
     /// The preset that was just clicked, until the engine says how it went.
     asked_size: Option<AskedSize>,
+    switching: Option<status::Switching>,
     copy: CopyState,
 }
 
@@ -89,6 +91,7 @@ impl SettingsView {
             .detach();
         cx.observe(&model, |view, _, cx| {
             view.settle_asked_size(cx);
+            view.follow_switching(cx);
             cx.notify();
         })
         .detach();
@@ -98,6 +101,8 @@ impl SettingsView {
             if !window.is_window_active() {
                 view.stop_recording(cx);
             }
+            // The title bar is quieter in the background.
+            cx.notify();
         })
         .detach();
         cx.on_release(|view, cx| {
@@ -111,7 +116,7 @@ impl SettingsView {
         cx.on_focus_lost(window, |view, window, cx| window.focus(&view.focus, cx))
             .detach();
 
-        Self {
+        let mut view = Self {
             model,
             focus,
             page: cx.default_global::<LastPage>().0,
@@ -119,8 +124,12 @@ impl SettingsView {
             recorder: Recorder::default(),
             shows_missing: false,
             asked_size: None,
+            switching: None,
             copy: CopyState::default(),
-        }
+        };
+        // It can open in the middle of a change.
+        view.follow_switching(cx);
+        view
     }
 
     pub fn open_page(&mut self, page: PageName, cx: &mut Context<Self>) {
@@ -206,10 +215,11 @@ impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let snapshot = self.snapshot(cx);
+        let status_line = self.status_line(&snapshot);
         div()
-            .relative()
             .size_full()
             .flex()
+            .flex_col()
             .bg(theme.frame)
             .text_color(theme.text)
             .font_family(theme::FONT)
@@ -219,17 +229,26 @@ impl Render for SettingsView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::page_shortcut))
             .capture_key_up(cx.listener(|view, _, _, cx| view.key_released(cx)))
-            .child(sidebar::sidebar(self.page, &snapshot, cx))
+            .child(TitleBar)
             .child(
                 div()
+                    .relative()
                     .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .pr(px(8.))
-                    .pb(px(8.))
+                    .min_h_0()
+                    .w_full()
                     .flex()
-                    .child(self.render_page(&snapshot, cx)),
+                    .child(sidebar::sidebar(self.page, &snapshot, status_line, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .pr(px(8.))
+                            .pb(px(8.))
+                            .flex()
+                            .child(self.render_page(&snapshot, cx)),
+                    )
+                    .children(self.dialog.as_ref().map(|dialog| dialog.view.clone())),
             )
-            .children(self.dialog.as_ref().map(|dialog| dialog.view.clone()))
     }
 }

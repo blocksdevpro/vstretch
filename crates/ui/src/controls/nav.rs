@@ -10,6 +10,7 @@ use gpui::{
 
 use super::{
     OnChange, OnChoose,
+    hint::{Hint, Side},
     keys::{Down, NAV, Up},
     press::Press,
 };
@@ -26,7 +27,7 @@ const GAP: Pixels = px(2.);
 #[derive(IntoElement)]
 pub struct NavList {
     id: ElementId,
-    items: Vec<(IconName, SharedString)>,
+    items: Vec<(IconName, SharedString, Option<SharedString>)>,
     selected: usize,
     on_change: Option<OnChange<usize>>,
 }
@@ -42,7 +43,15 @@ impl NavList {
     }
 
     pub fn item(mut self, icon: IconName, label: impl Into<SharedString>) -> Self {
-        self.items.push((icon, label.into()));
+        self.items.push((icon, label.into(), None));
+        self
+    }
+
+    /// The keys that open the last item, which its hint shows.
+    pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
+        if let Some((.., last)) = self.items.last_mut() {
+            *last = Some(keys.into());
+        }
         self
     }
 
@@ -70,13 +79,15 @@ impl RenderOnce for NavList {
             .flex_col()
             .gap(GAP)
             .children(pill);
-        for (index, (press, (icon, label))) in presses.into_iter().zip(self.items).enumerate() {
+        for (index, (press, (icon, label, keys))) in presses.into_iter().zip(self.items).enumerate()
+        {
             let on_change = on_change.clone().filter(|_| index != selected);
             list = list.child(
                 Item {
                     index,
                     icon,
                     label,
+                    keys,
                     current: index == selected,
                 }
                 .render(press, &handles, on_change, window, cx),
@@ -90,6 +101,7 @@ struct Item {
     index: usize,
     icon: IconName,
     label: SharedString,
+    keys: Option<SharedString>,
     current: bool,
 }
 
@@ -118,6 +130,9 @@ impl Item {
         };
         let text = press.fade("text", text, text, text, window, cx);
         let index = self.index;
+        let hint = self
+            .keys
+            .map(|keys| Hint::new(self.label.clone()).keys(keys));
         let element = press
             .element(Role::Tab, self.label.clone())
             .aria_selected(self.current)
@@ -141,6 +156,7 @@ impl Item {
             .when_some(on_change, |this, handler| {
                 this.on_click(move |_, window, cx| handler(index, window, cx))
             });
+        let element = press.hint(hint, Side::Right, element, cx);
         press.watch(Ring::Around(RADIUS_CONTROL), element)
     }
 }

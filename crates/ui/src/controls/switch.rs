@@ -7,7 +7,11 @@ use gpui::{
     canvas, fill, point, prelude::*, px, size,
 };
 
-use super::{OnChange, press::Press};
+use super::{
+    OnChange,
+    hint::{Hint, Side},
+    press::Press,
+};
 use crate::{
     motion::{self, Blend, MOVE, Tween},
     paint::{Ring, fill_between_pixels},
@@ -141,24 +145,31 @@ impl RenderOnce for Switch {
 }
 
 /// The one signature moment. The knob goes where it was asked at once, its front
-/// edge ahead of its back; orange waits until the screen has really changed.
+/// edge ahead of its back, and orange comes with it. If the screen refuses, both
+/// go back together.
 #[derive(IntoElement)]
 pub struct StretchSwitch {
     id: ElementId,
-    asked: bool,
-    stretched: bool,
+    on: bool,
+    hint: Option<Hint>,
     on_click: Option<OnChange<()>>,
 }
 
 impl StretchSwitch {
-    /// `asked` places the knob, `stretched` lights it.
-    pub fn new(id: impl Into<ElementId>, asked: bool, stretched: bool) -> Self {
+    /// While the screen is changing, `on` is where it is going.
+    pub fn new(id: impl Into<ElementId>, on: bool) -> Self {
         Self {
             id: id.into(),
-            asked,
-            stretched,
+            on,
+            hint: None,
             on_click: None,
         }
+    }
+
+    /// What a click does, for a pointer that rests on the switch.
+    pub fn hint(mut self, hint: Hint) -> Self {
+        self.hint = Some(hint);
+        self
     }
 
     pub fn on_click(mut self, handler: impl Fn((), &mut Window, &mut App) + 'static) -> Self {
@@ -171,7 +182,7 @@ impl RenderOnce for StretchSwitch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let press = Press::new(&self.id, false, window, cx);
-        let (track, knob) = match (self.stretched, press.over) {
+        let (track, knob) = match (self.on, press.over) {
             (true, true) => (Blend::blend(theme.signal, theme.text, 0.1), theme.on_signal),
             (true, false) => (theme.signal, theme.on_signal),
             (false, true) => (Blend::blend(theme.off, theme.text, 0.12), theme.muted),
@@ -181,9 +192,9 @@ impl RenderOnce for StretchSwitch {
         let id = &self.id;
         let track = motion::follow_color((id.clone(), "track"), track, MOVE, window, cx);
         let knob = motion::follow_color((id.clone(), "knob"), knob, MOVE, window, cx);
-        let at = Travel::follow((id.clone(), "travel").into(), self.asked, window, cx);
+        let at = Travel::follow((id.clone(), "travel").into(), self.on, window, cx);
 
-        let toggled = if self.stretched {
+        let toggled = if self.on {
             Toggled::True
         } else {
             Toggled::False
@@ -198,6 +209,7 @@ impl RenderOnce for StretchSwitch {
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |_, window, cx| handler((), window, cx))
             });
+        let element = press.hint(self.hint, Side::Above, element, cx);
         press.watch(Ring::Around(px(HEIGHT / 2.)), element)
     }
 }

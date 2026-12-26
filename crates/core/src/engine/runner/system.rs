@@ -7,16 +7,17 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 use super::{Mail, hotkey::Hotkey};
 use crate::{
     config::{Config, Profile},
-    display::{self, Mode, Screen},
+    display::{self, Mode, Screen, Stretched},
     engine::{
-        Event, Snapshot, last_error,
+        Event, Snapshot,
         logic::{Keys, System},
     },
+    last_error,
     platform::Signal,
     recovery, startup,
     update::{self, Release},
@@ -31,7 +32,8 @@ pub(super) struct Windows {
 }
 
 impl Windows {
-    /// Runs something slow on a thread of its own and mails back the result.
+    /// Runs something slow on a thread of its own and mails back the result. A
+    /// panic there ends the whole app like any other, and the app starts again.
     fn in_background<T: 'static>(
         &self,
         work: impl FnOnce() -> Result<T> + Send + 'static,
@@ -41,10 +43,7 @@ impl Windows {
         let started = thread::Builder::new()
             .name("vstretch-update".into())
             .spawn(move || {
-                // Without an answer the window would wait for one forever.
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                    .unwrap_or_else(|_| Err(anyhow!("stopped unexpectedly")));
-                let _ = mail.send(reply(result));
+                let _ = mail.send(reply(work()));
                 signal.set();
             });
         if let Err(error) = started {
@@ -67,7 +66,7 @@ impl System for Windows {
         display::current_mode().ok()
     }
 
-    fn stretch(&mut self, mode: Mode) -> Result<Mode> {
+    fn stretch(&mut self, mode: Mode) -> Result<Stretched> {
         display::stretch(mode)
     }
 

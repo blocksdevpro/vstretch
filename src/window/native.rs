@@ -1,5 +1,5 @@
-//! The parts of the settings window that belong to Windows: its place, its title
-//! bar and its icons.
+//! The parts of the settings window that belong to Windows: its place and its
+//! icons.
 //!
 //! Most calls here make Windows call back into GPUI at once. They are only safe
 //! while GPUI isn't updating anything, so nothing that moves or shows the window
@@ -8,28 +8,22 @@
 use std::mem::size_of;
 
 use anyhow::{Result, bail};
-use gpui::{Hsla, Rgba, Window};
+use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vstretch_ui::Theme;
 use windows::Win32::{
-    Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM},
-    Graphics::{
-        Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute},
-        Gdi::{
-            GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
-            MONITORINFO, MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
-        },
+    Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
+    Graphics::Gdi::{
+        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+        MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
     },
     UI::{
-        HiDpi::{
-            AdjustWindowRectExForDpi, GetDpiForMonitor, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
-        },
+        HiDpi::{GetDpiForMonitor, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
             DestroyIcon, GetWindowRect, HICON, ICON_BIG, ICON_SMALL, IsIconic, IsWindowVisible,
             IsZoomed, SM_CXBORDER, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SPI_GETCLIENTAREAANIMATION,
             SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
             SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
-            USER_DEFAULT_SCREEN_DPI, WM_SETICON, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW,
+            USER_DEFAULT_SCREEN_DPI, WM_SETICON,
         },
     },
 };
@@ -134,26 +128,6 @@ impl NativeWindow {
         }
     }
 
-    /// Makes the title bar one surface with the sidebar. Windows 10 has no such
-    /// setting and keeps its own light or dark bar.
-    pub fn tint(self, theme: Theme) {
-        for (attribute, color) in [
-            (DWMWA_CAPTION_COLOR, theme.frame),
-            (DWMWA_TEXT_COLOR, theme.text),
-        ] {
-            let color = colorref(color);
-            // SAFETY: both attributes take a COLORREF, which outlives the call.
-            let _ = unsafe {
-                DwmSetWindowAttribute(
-                    self.0,
-                    attribute,
-                    (&raw const color).cast(),
-                    size_of::<COLORREF>() as u32,
-                )
-            };
-        }
-    }
-
     fn set_icon(self, kind: u32, icon: &OwnedIcon) {
         // SAFETY: the window only borrows the icon, which its owner keeps until
         // the window has another one or is gone.
@@ -177,15 +151,15 @@ pub struct WindowIcons {
 }
 
 impl WindowIcons {
-    /// The neutral v for the title bar, which stays free of color, and the
-    /// orange tile for the taskbar.
+    /// The neutral v for the small places, such as the taskbar's preview, and the
+    /// orange tile for the taskbar itself.
     pub fn set(window: NativeWindow, dark: bool, dpi: u32) -> Result<Self> {
-        let title = if dark {
+        let small = if dark {
             Icon::WindowOnDark
         } else {
             Icon::WindowOnLight
         };
-        let small = OwnedIcon(title.load(icons::small_size(dpi))?);
+        let small = OwnedIcon(small.load(icons::small_size(dpi))?);
         let large = OwnedIcon(Icon::App.load(icons::large_size(dpi))?);
         window.set_icon(ICON_SMALL, &small);
         window.set_icon(ICON_BIG, &large);
@@ -256,20 +230,12 @@ fn screen(monitor: HMONITOR) -> Screen {
 /// The visible size of a window with this much room for content.
 pub fn outer_size((width, height): (f32, f32), dpi: u32) -> (i32, i32) {
     let scale = dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32;
-    let mut rect = RECT {
-        right: (width * scale).round() as i32,
-        bottom: (height * scale).round() as i32,
-        ..Default::default()
-    };
-    // SAFETY: `rect` is writable for the call. The styles are the ones GPUI
-    // gives a window with a normal title bar.
-    let _ = unsafe {
-        AdjustWindowRectExForDpi(&mut rect, WS_OVERLAPPEDWINDOW, false, WS_EX_APPWINDOW, dpi)
-    };
-    let border = invisible_border(dpi);
+    // SAFETY: takes and returns plain numbers.
+    let outline = unsafe { GetSystemMetricsForDpi(SM_CXBORDER, dpi) };
+    // The title bar is part of the content, so there is no outline above it.
     (
-        rect.right - rect.left - 2 * border,
-        rect.bottom - rect.top - border,
+        (width * scale).round() as i32 + 2 * outline,
+        (height * scale).round() as i32 + outline,
     )
 }
 
@@ -299,30 +265,12 @@ pub fn animations_enabled() -> bool {
     enabled.as_bool()
 }
 
-/// Windows keeps colors as 0x00BBGGRR.
-fn colorref(color: Hsla) -> COLORREF {
-    let Rgba { r, g, b, .. } = color.to_rgb();
-    let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u32;
-    COLORREF(byte(b) << 16 | byte(g) << 8 | byte(r))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn title_bar_gets_exactly_the_frame_color() {
-        assert_eq!(colorref(Theme::dark().frame), COLORREF(0x000d0f12));
-        assert_eq!(colorref(Theme::dark().text), COLORREF(0x00eceff3));
-        assert_eq!(colorref(Theme::light().frame), COLORREF(0x00ebedef));
-        assert_eq!(colorref(Theme::light().text), COLORREF(0x0017191b));
-    }
-
-    #[test]
-    fn only_the_outline_and_the_title_bar_come_on_top_of_the_content() {
-        let (width, height) = outer_size((780., 448.), 96);
-        assert_eq!(width, 780 + 2);
-        // The title bar's height is a setting in Windows, 31 px unless changed.
-        assert!((448 + 20..448 + 60).contains(&height), "{height}");
+    fn only_the_outline_comes_on_top_of_the_content() {
+        assert_eq!(outer_size((780., 492.), 96), (780 + 2, 492 + 1));
     }
 }

@@ -6,7 +6,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::theme::{RADIUS_SURFACE, Theme};
+use crate::theme::Theme;
 
 /// Fills a rounded shape that may lie between whole pixels. GPUI rounds every
 /// quad to the pixel grid, which makes slow movement tick. Here each edge pixel
@@ -93,13 +93,13 @@ pub(crate) fn focus_ring(bounds: Bounds<Pixels>, ring: Ring, color: Hsla, window
     );
 }
 
-/// The panel of a menu or a dialog, above the window: its fill, a hairline just
+/// The panel of a menu, a dialog or a hint, above the window: its fill, a hairline just
 /// outside it, and a shadow given the way CSS does (down, blur, tucked in).
-pub(crate) fn floating(down: f32, blur: f32, tucked: f32, theme: Theme) -> Div {
+pub(crate) fn floating(radius: Pixels, down: f32, blur: f32, tucked: f32, theme: Theme) -> Div {
     let hairline = div()
         .absolute()
         .inset(px(-1.))
-        .rounded(RADIUS_SURFACE + px(1.))
+        .rounded(radius + px(1.))
         .border_1()
         .border_color(theme.outline);
     let shadow = BoxShadow::new(px(0.), px(down), theme.shadow)
@@ -108,7 +108,7 @@ pub(crate) fn floating(down: f32, blur: f32, tucked: f32, theme: Theme) -> Div {
         .spread_radius(px(-tucked));
     div()
         .relative()
-        .rounded(RADIUS_SURFACE)
+        .rounded(radius)
         .bg(theme.popover)
         .shadow(vec![shadow])
         .child(hairline)

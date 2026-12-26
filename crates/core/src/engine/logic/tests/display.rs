@@ -32,6 +32,23 @@ fn a_flip_says_so_first_and_waits_for_the_switch_to_move() {
 }
 
 #[test]
+fn a_flip_changes_the_status_once() {
+    let mut pc = Pc::new();
+    let native = pc.latest.status();
+    let wide = WIDE.size().to_string();
+    let delay = Duration::from_millis(150);
+    for (from, to) in [(&native, &wide), (&wide, &native)] {
+        pc.did_to_windows();
+        pc.say(Command::Flip { delay });
+        assert_eq!(&pc.latest.status(), from);
+        pc.pass(delay);
+        let mut said = pc.statuses();
+        said.dedup();
+        assert_eq!(said, [from.clone(), to.clone()]);
+    }
+}
+
+#[test]
 fn flips_and_presets_while_switching_are_dropped() {
     let mut pc = Pc::new();
     let delay = Duration::from_millis(150);
@@ -150,6 +167,39 @@ fn a_refused_flip_stays_native_and_says_why_for_five_seconds() {
     assert!(pc.notice().is_some());
     pc.pass(Duration::from_millis(100));
     assert_eq!(pc.notice(), None);
+}
+
+#[test]
+fn black_bars_get_a_notice_and_the_stretch_stays() {
+    let mut pc = Pc::new();
+    pc.world().bars = true;
+    pc.flip();
+    assert_eq!(pc.notice(), Some(Notice::CantFill));
+    assert_eq!(pc.screen(), Some(WIDE));
+    assert!(pc.latest.stretched);
+
+    let mut pc = Pc::new();
+    pc.world().bars = true;
+    pc.play(CS2);
+    assert!(pc.latest.stretched);
+    assert_eq!(pc.notice(), Some(Notice::CantFill));
+}
+
+#[test]
+fn only_changes_by_others_are_read_in_full() {
+    let mut pc = Pc::new();
+    let looks = pc.world().looks;
+    pc.flip();
+    // Windows reports the change vstretch just made.
+    pc.outside(WIDE);
+    assert_eq!(pc.world().looks, looks);
+    // Someone else was faster than the message.
+    pc.outside(OTHER);
+    assert_eq!(pc.world().looks, looks + 1);
+    pc.pass(Duration::from_secs(10));
+    // The same size, but it can be another monitor by now.
+    pc.outside(OTHER);
+    assert_eq!(pc.world().looks, looks + 2);
 }
 
 #[test]

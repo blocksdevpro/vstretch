@@ -16,6 +16,7 @@ pub use assets::{Assets, Icon, IconName};
 pub use controls::{
     button::{Button, LinkButton},
     dialog::Dialog,
+    hint::Hint,
     nav::NavList,
     number_input::{NumberInput, NumberInputEvent},
     select::Select,
@@ -24,6 +25,7 @@ pub use controls::{
 pub use layout::{
     card::{Card, ChoiceRow, Expander, Row},
     page::{Page, PageHeader, SectionLabel},
+    title_bar::{TITLE_BAR_HEIGHT, TitleBar},
 };
 pub use text::FadeText;
 pub use theme::{ActiveTheme, Theme};

@@ -20,6 +20,9 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if path == Wordmark::PATH {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../logo/wordmark.svg"))));
+        }
         Ok(IconName::ALL
             .iter()
             .find(|icon| icon.path() == path)
@@ -30,6 +33,7 @@ impl AssetSource for Assets {
         Ok(IconName::ALL
             .iter()
             .map(|icon| icon.path().into())
+            .chain([Wordmark::PATH.into()])
             .collect())
     }
 }
@@ -61,6 +65,39 @@ icons! {
     General => "general.svg",
     ChevronDown => "chevron-down.svg",
     Check => "check.svg",
+    Minimize => "window-minimize.svg",
+    Maximize => "window-maximize.svg",
+    Restore => "window-restore.svg",
+    Close => "window-close.svg",
+}
+
+/// The name in its own letters. The v is the logo, so the two never stand side
+/// by side.
+#[derive(IntoElement)]
+pub(crate) struct Wordmark {
+    height: Pixels,
+    color: Hsla,
+}
+
+impl Wordmark {
+    const PATH: &str = "wordmark.svg";
+    /// Width to height, as drawn.
+    const SHAPE: f32 = 416.65 / 75.3;
+
+    pub fn new(height: Pixels, color: Hsla) -> Self {
+        Self { height, color }
+    }
+}
+
+impl RenderOnce for Wordmark {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        svg()
+            .path(Self::PATH)
+            .flex_none()
+            .w(self.height * Self::SHAPE)
+            .h(self.height)
+            .text_color(self.color)
+    }
 }
 
 #[derive(IntoElement)]

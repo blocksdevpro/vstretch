@@ -11,11 +11,11 @@ use std::{cell::Cell, rc::Rc};
 
 use anyhow::{Context as _, Result};
 use gpui::{
-    App, AppContext, AsyncApp, Context, Entity, GraphicalEnvironment, Subscription,
-    TitlebarOptions, Window, WindowHandle, WindowOptions, WindowingRequest, px, size,
+    App, AppContext, AsyncApp, Context, Entity, GraphicalEnvironment, Subscription, Window,
+    WindowHandle, WindowOptions, WindowingRequest, px, size,
 };
 use vstretch_settings::{Model, SettingsView, WINDOW_SIZE};
-use vstretch_ui::{ActiveTheme, Theme};
+use vstretch_ui::{ActiveTheme, Theme, TitleBar};
 
 use native::{NativeWindow, WindowIcons};
 use spot::{Area, Spot};
@@ -96,10 +96,7 @@ impl SettingsWindow {
         cx.update(follow_animation_setting);
         let (width, height) = WINDOW_SIZE;
         let options = WindowOptions {
-            titlebar: Some(TitlebarOptions {
-                title: Some("vstretch".into()),
-                ..Default::default()
-            }),
+            titlebar: Some(TitleBar::options("vstretch")),
             window_min_size: Some(size(px(width), px(height))),
             // Windows would show it before there is anything to see.
             show: false,
@@ -197,7 +194,7 @@ fn follow_animation_setting(cx: &mut App) {
     cx.set_reduce_motion(!native::animations_enabled());
 }
 
-/// Keeps the title bar and the remembered place current while the window is open.
+/// Keeps the icons and the remembered place current while the window is open.
 struct Frame {
     native: NativeWindow,
     last: Last,
@@ -232,15 +229,14 @@ impl Frame {
     }
 
     fn dress(&mut self, cx: &mut Context<Self>) {
-        let theme = cx.theme();
-        self.native.tint(theme);
+        let dark = cx.theme().dark;
         let dpi = self.native.screen().dpi;
         if !self
             .icons
             .as_ref()
-            .is_some_and(|icons| icons.fit(theme.dark, dpi))
+            .is_some_and(|icons| icons.fit(dark, dpi))
             // Without its own icons the window has the executable's.
-            && let Ok(icons) = WindowIcons::set(self.native, theme.dark, dpi)
+            && let Ok(icons) = WindowIcons::set(self.native, dark, dpi)
         {
             self.icons = Some(icons);
         }
