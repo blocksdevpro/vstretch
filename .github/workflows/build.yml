@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, v2.0.0]
   workflow_dispatch:
 
 jobs:
@@ -41,14 +41,13 @@ jobs:
         run: cargo build --release --locked
       - name: Release CRT dependency check
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/release-imports.Tests.ps1
-      - name: Smoke test
-        # PowerShell only waits for a windowed program when its output is piped.
+      - name: Release version
         run: |
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
             Where-Object name -eq 'vstretch' | ForEach-Object version
-          $output = (./target/release/vstretch.exe --version | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $output -ne "vstretch $version") {
-            throw "Expected 'vstretch $version', got '$output' with exit code $LASTEXITCODE."
+          $file = (Get-Item target/release/vstretch.exe).VersionInfo
+          if ($file.ProductName -ne 'vstretch' -or $file.ProductVersion -ne $version) {
+            throw "Expected vstretch $version, got '$($file.ProductName) $($file.ProductVersion)'."
           }
       - uses: actions/upload-artifact@v4
         with:

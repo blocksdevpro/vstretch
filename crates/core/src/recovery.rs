@@ -171,7 +171,7 @@ impl Session {
         let Some(record) = self.journal.load()? else {
             return Ok(None);
         };
-        // The running app or a one-shot `--auto` may still own this change.
+        // Another copy that still runs may own this change.
         if alive(record.owner)? {
             return Ok(None);
         }

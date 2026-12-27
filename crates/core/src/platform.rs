@@ -1,4 +1,4 @@
-//! Windows process identity, console access, error dialogs, and named locks and events.
+//! Windows process identity, error dialogs, and named locks and events.
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -12,13 +12,10 @@ use windows::{
             CloseHandle, ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
             HANDLE, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
         },
-        System::{
-            Console::{ATTACH_PARENT_PROCESS, AttachConsole},
-            Threading::{
-                CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentProcess, GetProcessTimes,
-                INFINITE, OpenEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-                PROCESS_SYNCHRONIZE, ReleaseMutex, SetEvent, WaitForSingleObject,
-            },
+        System::Threading::{
+            CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentProcess, GetProcessTimes,
+            INFINITE, OpenEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE, ReleaseMutex, SetEvent, WaitForSingleObject,
         },
         UI::WindowsAndMessaging::{
             ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MB_OK, MessageBoxW,
@@ -150,13 +147,13 @@ impl Drop for ConfigFileLock {
     }
 }
 
-/// Coordinates short reads and replacements across tray and terminal processes.
+/// Coordinates short reads and replacements across copies of vstretch.
 pub fn config_file_lock(config_path: &Path) -> Result<ConfigFileLock> {
     let name = mutex_name(config_path, "ConfigFile")?;
     named_lock(&name)
 }
 
-/// All tray, terminal, and hotkey processes change the same primary display.
+/// Every copy of vstretch changes the same primary display.
 pub fn display_lock() -> Result<ConfigFileLock> {
     let name: Vec<u16> = "Local\\vstretch.Display"
         .encode_utf16()
@@ -230,12 +227,6 @@ pub fn process_is_alive(identity: ProcessIdentity) -> Result<bool> {
         WAIT_FAILED => Err(WinError::from_thread()).context("check display session owner"),
         status => bail!("unexpected process wait status: {}", status.0),
     }
-}
-
-pub fn attach_console() {
-    // Already having a console is fine; attachment is best effort for CLI output.
-    // SAFETY: Takes no pointers. Without a parent console it only fails.
-    let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }
 
 pub fn show_error(message: &str) {

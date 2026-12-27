@@ -89,7 +89,7 @@ impl SettingsView {
             return;
         }
         let snapshot = self.snapshot(cx);
-        let report = cx.background_spawn(async move { engine::report(Some(&snapshot)) });
+        let report = cx.background_spawn(async move { engine::report(&snapshot) });
         self.copy = CopyState::Working(cx.spawn(async move |view, cx| {
             let report = report.await;
             view.update(cx, |view, cx| {

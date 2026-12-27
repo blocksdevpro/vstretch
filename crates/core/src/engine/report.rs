@@ -3,23 +3,15 @@
 use std::fmt::Write;
 
 use super::{HotkeyProblem, Snapshot};
-use crate::{
-    analytics::KEY,
-    config::{Config, Profile},
-    display, last_error,
-    platform::WindowsVersion,
-};
+use crate::{analytics::KEY, config::Profile, display, last_error, platform::WindowsVersion};
 
-pub(super) fn write(snapshot: Option<&Snapshot>) -> String {
-    let config = match snapshot {
-        Some(snapshot) => snapshot.config.clone(),
-        None => Config::load().unwrap_or_default(),
-    };
+pub(super) fn write(snapshot: &Snapshot) -> String {
+    let config = &snapshot.config;
     // Starts with a line that names the version.
     let mut text = display::diagnose(&config.stretch, config.native.as_ref());
     let WindowsVersion { build, release } = WindowsVersion::read();
     let _ = writeln!(text, "\nWindows build    : {build} ({release})");
-    let _ = writeln!(text, "Settings         : {}", settings(&config, snapshot));
+    let _ = writeln!(text, "Settings         : {}", settings(snapshot));
     match last_error::get() {
         Some((error, minutes)) => {
             let _ = writeln!(text, "Last error       : {minutes} min ago\n{error}");
@@ -31,7 +23,8 @@ pub(super) fn write(snapshot: Option<&Snapshot>) -> String {
     Private::read().hide(&text)
 }
 
-fn settings(config: &Config, snapshot: Option<&Snapshot>) -> String {
+fn settings(snapshot: &Snapshot) -> String {
+    let config = &snapshot.config;
     let size = |profile: &Profile| {
         let rate = profile
             .refresh
@@ -56,15 +49,13 @@ fn settings(config: &Config, snapshot: Option<&Snapshot>) -> String {
     for added in &config.added {
         parts.push(format!("added {}", size(added)));
     }
-    if let Some(snapshot) = snapshot {
-        match snapshot.hotkey_problem {
-            Some(HotkeyProblem::Taken) => parts.push("hotkey taken by another app".into()),
-            Some(HotkeyProblem::Invalid) => parts.push("hotkey not valid".into()),
-            None => {}
-        }
-        let starts = on(snapshot.starts_with_windows);
-        parts.push(format!("start with Windows {starts}"));
+    match snapshot.hotkey_problem {
+        Some(HotkeyProblem::Taken) => parts.push("hotkey taken by another app".into()),
+        Some(HotkeyProblem::Invalid) => parts.push("hotkey not valid".into()),
+        None => {}
     }
+    let starts = on(snapshot.starts_with_windows);
+    parts.push(format!("start with Windows {starts}"));
     parts.join(", ")
 }
 
@@ -134,6 +125,7 @@ fn replace(text: &str, from: &str, to: &str, whole_words: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{config::Config, display::GpuVendor, engine::Update};
 
     #[test]
     fn hides_the_name_and_home_folder_in_every_spelling() {
@@ -167,7 +159,27 @@ mod tests {
             std::env::var("USERPROFILE").unwrap_or_default()
         );
         last_error::record(&error);
-        let report = write(None).to_lowercase();
+        let snapshot = Snapshot {
+            config: Config::default(),
+            current: None,
+            native: None,
+            panel: None,
+            modes: [].into(),
+            vendor: GpuVendor::Other,
+            stretched: false,
+            switching: None,
+            waiting: false,
+            stretched_for: None,
+            running: Vec::new(),
+            trial: None,
+            refused: Vec::new(),
+            notice: None,
+            hotkey_problem: None,
+            starts_with_windows: true,
+            shares_usage: None,
+            update: Update::Unknown,
+        };
+        let report = write(&snapshot).to_lowercase();
         for part in [crate::VERSION, "windows build", "settings", "last error"] {
             assert!(report.contains(part), "no {part}: {report}");
         }

@@ -11,7 +11,7 @@ vstretch is a small Windows app for people who play VALORANT and Counter-Strike 
 - **Only sizes that work.** It lists what your monitor really offers, and says how much wider each one looks.
 - **Out of the way.** It waits in the tray. The settings window exists only while you have it open.
 
-Free and open source. No account, no ads, no tracking.
+Free and open source. No account, no ads.
 
 ## Install
 
@@ -96,7 +96,7 @@ vstretch changes the Windows display resolution, and looks at which programs are
 
 vstretch looks for a new version on GitHub now and then. When there is one, you can install it from the **General** page or the tray menu. It checks the download's SHA-256 checksum, replaces itself, and restarts. Nothing is installed until you say so.
 
-Coming from 1.x? Your settings stay. The terminal interface and the update commands are gone, because the window does all of that now.
+Coming from 1.x? Your settings stay. The terminal interface and all commands, such as `vstretch --auto`, are gone. The window and the hotkey do all of that now.
 
 ## Privacy
 
@@ -119,16 +119,7 @@ It never sends your name, your Windows or game account, file names, other apps, 
 
 You can read what is waiting to be sent in `%APPDATA%\vstretch\usage.json`, and the code in [`crates/core/src/analytics`](crates/core/src/analytics). If you build vstretch yourself, it shares nothing, because the PostHog key isn't in this repository.
 
-## For scripts and other hotkey apps
-
-Opening `vstretch` without anything after it opens the window. These also work:
-
-| Command | What it does |
-| --- | --- |
-| `vstretch --auto` or `-a` | Switches once between stretched and native, then exits. For AutoHotkey or PowerToys |
-| `vstretch --background` | Starts in the tray without opening the window |
-| `vstretch --diagnose` | Prints graphics card and display details. Changes nothing |
-| `vstretch --version`, `--help` | Prints the version, or this list |
+## Installer options
 
 To install somewhere else, or without shortcuts, download the installer and run it with options:
 
@@ -158,7 +149,12 @@ cargo build --release
 
 The app is then at `target\release\vstretch.exe`. The first build takes a while.
 
-[FUNCTIONS.md](FUNCTIONS.md) explains how the code is laid out, how to run the tests, and how to try changes without touching your own settings. See the [changelog](CHANGELOG.md) for what changed in each version.
+The code has four parts: `crates/core` switches the display and watches for games, `crates/ui` has the buttons and other controls, `crates/settings` has the pages, and `src` puts them together with the tray icon.
+
+- `cargo test --workspace` runs the tests. They don't change your screen.
+- `cargo run -p vstretch-settings --example preview` opens the window with made-up data, so you can try changes without touching your own settings.
+
+See the [changelog](CHANGELOG.md) for what changed in each version.
 
 ## License
 

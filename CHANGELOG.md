@@ -31,14 +31,13 @@ vstretch has a real window now. Your settings from 1.x are kept.
 - Quitting goes native, also after you stretched by hand
 - Sizes your monitor doesn't offer are listed at the end of the Presets page, with a way to add them
 - Updates are installed from the General page or the tray menu. They now use Windows' own networking, with its proxy settings, which also makes the app smaller
-- `vstretch --auto` follows the same rule as the switch: from a size that is neither native nor your stretch, it stretches
 - Switching starts sooner, because the list of modes is only read again when the monitor may have changed
 - Building from source needs Rust 1.100. The source is now split into `crates/core`, `crates/ui`, `crates/settings` and the app itself
 
 ### Removed
 
-- The terminal interface. `vstretch --tui` opens the window instead
-- `--update` and `--check-update`. Updates live in the window
+- The terminal interface
+- All commands: `--tui`, `--auto`, `--diagnose`, `--update`, `--check-update`, `--version` and `--help`. The window and the hotkey do all of that now. Old shortcuts that still use one open the window
 
 ### Fixed
 

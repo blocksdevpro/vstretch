@@ -18,12 +18,12 @@ use windows::Win32::{
 
 use vstretch_core::analytics;
 
-use crate::cli::AFTER_CRASH;
+use crate::launch::{AFTER_CRASH, BACKGROUND};
 
 /// A copy that fails sooner than this would only fail again.
 const SETTLED: Duration = Duration::from_secs(60);
 
-/// Call once the tray runs. One-shot commands should just end.
+/// Call once the tray runs. The second vstretch should just end.
 pub fn restart_on_panic() {
     // Debug builds unwind, so a panic there doesn't have to end the process.
     if !cfg!(panic = "abort") {
@@ -45,7 +45,7 @@ pub fn restart_on_panic() {
         }
         // Nobody is left to tell if this fails too.
         let _ = Command::new(&executable)
-            .arg("--background")
+            .arg(BACKGROUND)
             .arg(format!("{AFTER_CRASH}{}", process::id()))
             .spawn();
     }));

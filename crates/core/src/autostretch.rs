@@ -67,7 +67,7 @@ impl AutoStretch {
             Self::Owned { applied, .. } | Self::RestoreFailed { applied, .. }
                 if current != applied =>
             {
-                // Another app, --auto, or the player changed the display. Relinquish
+                // Another app or the player changed the display. Relinquish
                 // ownership so we never undo their new settings later.
                 *self = if ended {
                     Self::Ready

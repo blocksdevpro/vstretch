@@ -41,7 +41,10 @@ pub(super) const CCD_SCALING_STRETCHED: u32 = DISPLAYCONFIG_SCALING_STRETCHED.0 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{config::Profile, display};
+    use crate::{
+        config::Profile,
+        display::{self, Screen},
+    };
     use anyhow::{Context, Result};
     use modes::{current_devmode, devmode_fixed_output};
 
@@ -71,7 +74,7 @@ mod tests {
 
     #[test]
     #[ignore = "tests 1280x960 and 1440x1080 full-screen scaling, restoring the original mode"]
-    fn primary_stretch_toggle_round_trip() -> Result<()> {
+    fn primary_stretch_round_trip() -> Result<()> {
         let original = current_mode()?;
         let native = Profile {
             refresh: Some(original.refresh),
@@ -79,10 +82,11 @@ mod tests {
         };
         let result = (|| -> Result<()> {
             for profile in [Profile::new(1280, 960), Profile::new(1440, 1080)] {
-                let applied = display::toggle(&profile, Some(&native))?;
+                let stretch = Screen::read().stretch(&profile, Some(&native));
+                let applied = display::stretch(stretch)?.mode;
                 anyhow::ensure!(
                     applied.matches_profile(&profile),
-                    "toggle did not select stretch"
+                    "another size was applied"
                 );
                 anyhow::ensure!(current_mode()? == applied, "stretch was not applied");
                 anyhow::ensure!(
@@ -90,14 +94,14 @@ mod tests {
                     "driver did not apply full-screen stretch scaling"
                 );
                 println!("Applied {} with full-screen scaling", applied.label());
-                let restored = display::toggle(&profile, Some(&native))?;
-                anyhow::ensure!(restored == original, "toggle did not select native");
+                let restored = display::restore_native(original, &profile)?;
+                anyhow::ensure!(restored == original, "another mode was restored");
                 anyhow::ensure!(current_mode()? == original, "native was not restored");
                 println!("Restored {}", original.label());
             }
             Ok(())
         })();
-        // Restore even if applying or verifying either half of the toggle fails.
+        // Restore even if applying or verifying either half fails.
         display::change_mode(original).context("restore original display after test")?;
         result
     }

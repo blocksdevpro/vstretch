@@ -127,7 +127,7 @@ function Open-Vstretch {
     Assert ($global:VstretchInstallerFixture.IconRefreshes -eq 1) 'Installer did not ask Windows to reload icons.'
 
     $link = $shell.CreateShortcut((Join-Path $global:VstretchInstallerFixture.Desktop 'vstretch.lnk'))
-    $link.IconLocation = 'shell32.dll,0'; $link.Arguments = '--tui'; $link.Save()
+    $link.IconLocation = 'shell32.dll,0'; $link.Arguments = '--old-option'; $link.Save()
     $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($link)
     $output = (& $installer -InstallDir $installDir -NoPath 6>&1 | Out-String -Width 4096)
     Assert ($output.Contains('Already up to date, download skipped')) 'Reinstall did not report that downloading was skipped.'

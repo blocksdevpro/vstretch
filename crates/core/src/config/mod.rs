@@ -64,7 +64,7 @@ fn hotkey_enabled_default() -> bool {
     true
 }
 
-/// Everything a person can set, shared by the tray, the window and `--auto`.
+/// Everything a person can set, shared by the tray and the window.
 ///
 /// Path (Windows): `%APPDATA%\vstretch\config.toml`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

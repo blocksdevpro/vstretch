@@ -9,7 +9,7 @@ mod win32;
 
 use std::{fmt, sync::Arc};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 pub use win32::{GpuVendor, available_modes, current_mode, diagnose, panel_mode, primary_adapter};
@@ -256,21 +256,6 @@ pub fn stretch(mode: Mode) -> Result<Stretched> {
 /// Only an explicit Native choice repairs a stretch default saved by old versions.
 pub fn restore_native(mode: Mode, stretch: &Profile) -> Result<Mode> {
     crate::recovery::restore_native(mode, stretch)
-}
-
-/// Goes native when stretched, and stretches from anything else, like the switch
-/// in the window.
-pub fn toggle(profile: &Profile, native_by_hand: Option<&Profile>) -> Result<Mode> {
-    let screen = Screen::read();
-    // Stretching without a way back would strand the desktop.
-    let native = screen
-        .native(native_by_hand)
-        .context("could not detect native resolution")?;
-    if screen.is_stretched(profile.size(), native_by_hand) {
-        restore_native(native, profile)
-    } else {
-        Ok(stretch(screen.stretch(profile, native_by_hand))?.mode)
-    }
 }
 
 #[cfg(test)]

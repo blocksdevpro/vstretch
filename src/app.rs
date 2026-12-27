@@ -21,6 +21,7 @@ use vstretch_ui::Assets;
 
 use crate::{
     crash,
+    launch::BACKGROUND,
     tray::{Action, Tray},
     window::{Request, SettingsWindow},
 };
@@ -213,7 +214,7 @@ async fn pause(length: Duration, cx: &mut AsyncApp) {
 fn start_updated(restart: &Restart) -> Result<()> {
     let mut process = Process::new(&restart.executable);
     if !restart.show_window {
-        process.arg("--background");
+        process.arg(BACKGROUND);
     }
     process
         .spawn()

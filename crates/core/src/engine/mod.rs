@@ -12,15 +12,11 @@ mod snapshot;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 pub use snapshot::{HotkeyProblem, Notice, Snapshot, Target, Trial, Update};
 
-use crate::{
-    config::Config,
-    display::{self, Size},
-    recovery,
-};
+use crate::display::Size;
 
 /// Where a person flips the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,27 +130,8 @@ pub fn start(quiet: bool, on_event: impl Fn(Event) + Send + 'static) -> Result<S
     runner::start(quiet, on_event)
 }
 
-/// Switches the display once and exits, for `vstretch --auto`. Returns a line
-/// for the console, such as `Stretch [1440x1080]`.
-pub fn flip_once() -> Result<String> {
-    let recovered = recovery::recover().context("recover interrupted display session")?;
-    let config = Config::load().context("load settings for the display switch")?;
-    // Recovering just went native. Flipping now would stretch right back.
-    let mode = match recovered {
-        Some(mode) => mode,
-        None => display::toggle(&config.stretch, config.native.as_ref())?,
-    };
-    recovery::finish().context("finish display session")?;
-    let name = if mode.size() == config.stretch.size() {
-        "Stretch"
-    } else {
-        "Native"
-    };
-    Ok(format!("{name} [{}x{}]", mode.width, mode.height))
-}
-
 /// GPU and display details to paste in a bug report. Takes up to a second, so
 /// call it off the UI thread. Never includes the Windows user name.
-pub fn report(snapshot: Option<&Snapshot>) -> String {
+pub fn report(snapshot: &Snapshot) -> String {
     report::write(snapshot)
 }
