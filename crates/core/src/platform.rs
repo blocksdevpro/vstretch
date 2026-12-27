@@ -150,7 +150,7 @@ impl Drop for ConfigFileLock {
 /// Coordinates short reads and replacements across copies of vstretch.
 pub fn config_file_lock(config_path: &Path) -> Result<ConfigFileLock> {
     let name = mutex_name(config_path, "ConfigFile")?;
-    named_lock(&name)
+    named_lock(&name, "config file lock")
 }
 
 /// Every copy of vstretch changes the same primary display.
@@ -159,22 +159,24 @@ pub fn display_lock() -> Result<ConfigFileLock> {
         .encode_utf16()
         .chain(Some(0))
         .collect();
-    named_lock(&name)
+    named_lock(&name, "display lock")
 }
 
-fn named_lock(name: &[u16]) -> Result<ConfigFileLock> {
+fn named_lock(name: &[u16], what: &str) -> Result<ConfigFileLock> {
     // SAFETY: name is nul-terminated; the returned handle is owned until it closes.
     let handle = OwnedHandle(
         unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }
-            .context("could not create config file lock")?,
+            .with_context(|| format!("could not create {what}"))?,
     );
     // SAFETY: handle owns a valid mutex for the entire wait.
     match unsafe { WaitForSingleObject(handle.0, INFINITE) } {
         // An abandoned mutex is also acquired. Atomic file replacement lets a
         // new process continue after the previous owner crashed.
         WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(ConfigFileLock(handle)),
-        WAIT_FAILED => Err(WinError::from_thread()).context("could not acquire config file lock"),
-        status => bail!("unexpected config file lock status: {}", status.0),
+        WAIT_FAILED => {
+            Err(WinError::from_thread()).with_context(|| format!("could not acquire {what}"))
+        }
+        status => bail!("unexpected {what} status: {}", status.0),
     }
 }
 
@@ -236,7 +238,7 @@ pub fn show_error(message: &str) {
         MessageBoxW(
             None,
             PCWSTR(text.as_ptr()),
-            w!("Vstretch"),
+            w!("vstretch"),
             MB_OK | MB_ICONERROR,
         )
     };

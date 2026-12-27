@@ -59,13 +59,13 @@ pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Start {
                 Command::CheckForUpdates => {
                     change(&|now| now.update = Update::Ready("2.1.0".into()))
                 }
-                Command::InstallUpdate => {
+                Command::InstallUpdate { show_window } => {
                     change(&|now| now.update = Update::Installing("2.1.0".into()));
                     thread::sleep(Duration::from_secs(1));
                     // The "new version" is this same file.
                     let restart = env::current_exe().ok().map(|executable| Restart {
                         executable,
-                        show_window: true,
+                        show_window,
                     });
                     (send.lock().unwrap())(Event::Exit(restart));
                 }

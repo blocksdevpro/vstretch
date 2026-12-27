@@ -171,7 +171,7 @@ impl Engine {
                 thread::sleep(SERVER);
                 self.now.update = Update::Ready("2.1.0".into());
             }
-            Command::InstallUpdate => {
+            Command::InstallUpdate { .. } => {
                 self.now.update = Update::Installing("2.1.0".into());
                 self.publish();
                 thread::sleep(SERVER);

@@ -1,7 +1,10 @@
 //! Stretching for games, and coming back from sleep.
 
 use super::*;
-use crate::wake::{self, PowerEvents};
+use crate::{
+    analytics::Event,
+    wake::{self, PowerEvents},
+};
 
 const ASLEEP: PowerEvents = PowerEvents {
     suspended: true,
@@ -206,4 +209,51 @@ fn a_flip_after_waking_wins_over_the_stretch_from_before() {
     assert!(!pc.latest.stretched);
     pc.pass(Duration::from_secs(20));
     assert_eq!(pc.screen(), Some(NATIVE));
+}
+
+#[test]
+fn a_stretch_that_does_not_come_back_after_waking_says_so_once() {
+    let mut pc = Pc::new();
+    pc.flip();
+    pc.engine.power_changed(ASLEEP);
+    pc.world().refused.push(WIDE);
+    pc.outside(NATIVE);
+    pc.engine.take_events();
+    pc.did_to_windows();
+    pc.engine.power_changed(AWAKE);
+    pc.pass(5 * wake::TICK);
+    assert!(pc.did_to_windows().len() > 1, "it keeps trying");
+    assert_eq!(pc.notice(), None);
+    assert_eq!(pc.engine.take_events(), []);
+    while pc.notice().is_none() {
+        pc.pass(wake::TICK);
+    }
+    assert_eq!(pc.notice(), Some(Notice::CantUse(WIDE.size())));
+    pc.pass(Duration::from_secs(60));
+    let problems = pc.engine.take_events();
+    let problems = problems
+        .iter()
+        .filter(|event| matches!(event, Event::Problem(_)));
+    assert_eq!(problems.count(), 1);
+}
+
+#[test]
+fn a_late_stretch_after_waking_is_no_problem() {
+    let mut pc = Pc::new();
+    pc.flip();
+    pc.engine.power_changed(ASLEEP);
+    pc.world().refused.push(WIDE);
+    // The monitor isn't there yet either.
+    pc.world().panel = None;
+    pc.outside(NATIVE);
+    pc.did_to_windows();
+    pc.engine.power_changed(AWAKE);
+    pc.pass(3 * wake::TICK);
+    assert_eq!(pc.did_to_windows(), [], "no stretch without a way back");
+    pc.world().panel = Some(NATIVE);
+    pc.pass(3 * wake::TICK);
+    pc.world().refused.clear();
+    pc.pass(Duration::from_secs(20));
+    assert_eq!(pc.screen(), Some(WIDE));
+    assert_eq!(pc.notice(), None);
 }

@@ -43,7 +43,10 @@ use crate::{
 pub(crate) const KEY: Option<&str> = if cfg!(debug_assertions) {
     None
 } else {
-    option_env!("VSTRETCH_POSTHOG_KEY")
+    match option_env!("VSTRETCH_VALIDATED_POSTHOG_KEY") {
+        Some(key) if !key.is_empty() => Some(key),
+        _ => None,
+    }
 };
 
 const FILE: &str = "usage.json";
@@ -82,6 +85,12 @@ struct Batch {
     events: Vec<String>,
 }
 
+impl Batch {
+    fn carries(&self, event: &Value) -> bool {
+        self.events.contains(&id_of(event))
+    }
+}
+
 /// What goes with every event about the display.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Monitor {
@@ -98,6 +107,9 @@ pub(crate) struct Analytics {
     /// Without a file every start would look like another PC, so nothing is
     /// sent until writing it works.
     is_stored: bool,
+    /// When to write the file again after it didn't work.
+    save_at: Option<Instant>,
+    failed_saves: u32,
     /// The same for every event.
     pc: Value,
     look_at_date: Instant,
@@ -124,6 +136,8 @@ impl Analytics {
             saved: None,
             is_changed: false,
             is_stored: false,
+            save_at: None,
+            failed_saves: 0,
             pc: json!({}),
             look_at_date: now,
             send_at: None,
@@ -132,14 +146,17 @@ impl Analytics {
             failures: 0,
             today: 0,
         };
-        let crash = Crash::take(folder);
-        let last = analytics.read();
-        if key.is_none() || !may_share {
-            if last.is_some() {
-                analytics.forget();
-            }
+        crash::allow(key.is_some() && may_share);
+        // Another build with a key may have left these files, and still need them.
+        if key.is_none() {
             return (analytics, Vec::new());
         }
+        let crash = Crash::take(folder);
+        if !may_share {
+            analytics.forget();
+            return (analytics, Vec::new());
+        }
+        let last = analytics.read();
         let mut events = Vec::new();
         match &last {
             None if !had_settings => events.push(Event::Installed),
@@ -182,6 +199,8 @@ impl Analytics {
         self.saved = None;
         self.is_changed = false;
         self.is_stored = false;
+        self.save_at = None;
+        self.failed_saves = 0;
         self.send_at = None;
         self.batch = None;
         self.failures = 0;
@@ -194,7 +213,9 @@ impl Analytics {
 
     /// Follows the switch in the window. Call it before collecting anything.
     pub(crate) fn allow(&mut self, may_share: bool, now: Instant) {
-        match (may_share && self.key.is_some(), self.saved.is_some()) {
+        let may_share = may_share && self.key.is_some();
+        crash::allow(may_share);
+        match (may_share, self.saved.is_some()) {
             (true, false) => self.begin(None, now),
             (false, true) => self.forget(),
             _ => {}
@@ -248,14 +269,19 @@ impl Analytics {
     /// Writes down what was collected, and returns a request once it is due.
     /// Its answer goes to [`Analytics::answered`].
     pub(crate) fn save_and_send(&mut self, now: Instant) -> Option<Request> {
-        if std::mem::take(&mut self.is_changed) {
-            self.is_stored = self.save().is_ok();
+        if self.save_at.is_none_or(|due| now >= due) {
+            self.save(now);
         }
         if !self.is_stored || self.is_sending || self.send_at.is_none_or(|due| now < due) {
             return None;
         }
         self.send_at = None;
         let saved = self.saved.as_ref()?;
+        // Too many new events may have pushed out all that it was made for.
+        let is_left = |event| (self.batch.as_ref()).is_some_and(|batch| batch.carries(event));
+        if !saved.waiting.iter().any(is_left) {
+            self.batch = None;
+        }
         if self.batch.is_none() {
             let events: Vec<_> = saved.waiting.iter().take(BATCH).map(id_of).collect();
             if events.is_empty() {
@@ -279,7 +305,7 @@ impl Analytics {
             events: saved
                 .waiting
                 .iter()
-                .filter(|event| batch.events.contains(&id_of(event)))
+                .filter(|event| batch.carries(event))
                 .cloned()
                 .collect(),
         })
@@ -334,19 +360,40 @@ impl Analytics {
     pub(crate) fn next_due(&self) -> Option<Instant> {
         self.saved.as_ref()?;
         let send_at = self.send_at.filter(|_| self.is_stored && !self.is_sending);
-        send_at.into_iter().chain([self.look_at_date]).min()
+        let save_at = self.save_at.filter(|_| self.is_changed);
+        let all = [send_at, save_at, Some(self.look_at_date)];
+        all.into_iter().flatten().min()
+    }
+
+    /// Writes down what was collected, if there is anything new. After an error
+    /// it stays new, and [`Analytics::next_due`] says when to try again.
+    pub(crate) fn save(&mut self, now: Instant) {
+        if !self.is_changed {
+            return;
+        }
+        self.is_stored = self.write().is_ok();
+        self.is_changed = !self.is_stored;
+        if self.is_stored {
+            self.save_at = None;
+            self.failed_saves = 0;
+        } else {
+            self.save_at = Some(now + retry_after(self.failed_saves));
+            self.failed_saves += 1;
+        }
     }
 
     /// Complete or not at all: a PC can go off at any moment.
-    fn save(&self) -> Result<()> {
+    fn write(&self) -> Result<()> {
         let Some(saved) = &self.saved else {
             return Ok(());
         };
         let folder = self.file.parent().context("no folder for usage data")?;
+        fs::create_dir_all(folder)?;
         let mut file = tempfile::Builder::new()
             .prefix(".vstretch-usage-")
             .tempfile_in(folder)?;
         file.write_all(&serde_json::to_vec_pretty(saved)?)?;
+        file.as_file().sync_all()?;
         file.into_temp_path().persist(&self.file)?;
         Ok(())
     }

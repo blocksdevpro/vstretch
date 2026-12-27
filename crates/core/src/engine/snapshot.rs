@@ -94,6 +94,8 @@ pub enum Update {
     Latest,
     Ready(String),
     Installing(String),
+    /// Quit was asked while installing; exits once the install finishes.
+    Finishing(String),
     /// Only after the person asked for a check.
     CheckFailed,
     InstallFailed(String),
@@ -111,10 +113,12 @@ impl Snapshot {
     }
 
     /// Whether [`Command::AddSize`](super::Command::AddSize) would try this size
-    /// now. The screen never changes for that while a game is open.
+    /// now. The screen never changes for that while a game is open, and
+    /// vstretch can't start a second time while an update replaces it.
     pub fn can_add(&self, size: Size) -> bool {
         self.adds_sizes()
             && self.running.is_empty()
+            && !matches!(self.update, Update::Installing(_) | Update::Finishing(_))
             && !self.refused.contains(&size)
             && !self.modes.iter().any(|mode| mode.size() == size)
     }

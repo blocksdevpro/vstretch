@@ -1,6 +1,8 @@
 //! Changes the mode of the primary display, with what each driver needs to
 //! accept it.
 
+use std::sync::Arc;
+
 use anyhow::{Result, bail};
 use windows::Win32::{
     Devices::Display::{DISPLAYCONFIG_SCALING, DISPLAYCONFIG_SCALING_STRETCHED},
@@ -19,7 +21,8 @@ use super::{
     adapter::{GpuVendor, primary_adapter},
     ccd::apply_ccd_scaling,
     modes::{
-        current_devmode, devmode_fixed_output, devmode_orientation, empty_devmode, listed_modes,
+        Listed, current_devmode, devmode_fixed_output, devmode_orientation, empty_devmode,
+        list_modes, listed_modes,
     },
 };
 use crate::{config::presets::POPULAR_STRETCH, display::Mode, last_error};
@@ -231,6 +234,7 @@ struct Display<'a> {
     vendor: Option<GpuVendor>,
 }
 
+#[derive(Clone, Copy)]
 struct Request {
     mode: Mode,
     /// GDI scaling, or `None` to leave it to the driver.
@@ -331,7 +335,36 @@ pub fn apply_mode(
     ccd_scaling: Option<u32>,
     save_default: bool,
 ) -> Result<()> {
-    let listed = listed_modes();
+    let request = Request {
+        mode,
+        scaling,
+        ccd_scaling,
+    };
+    with_modes(mode, listed_modes(), list_modes, |listed| {
+        apply_listed(listed, request, save_default)
+    })
+}
+
+/// Runs `apply` with the modes that are known. They can be out of date: a driver
+/// may learn a size at any time. So it looks once more when they don't have this
+/// one, or when they didn't work.
+fn with_modes(
+    mode: Mode,
+    known: Arc<Listed>,
+    list_again: impl FnOnce() -> Arc<Listed>,
+    mut apply: impl FnMut(&Listed) -> Result<()>,
+) -> Result<()> {
+    let has_mode = [&known.normal, &known.raw]
+        .into_iter()
+        .any(|devmodes| select_enumerated_devmode(devmodes, mode, None, 0, None).is_some());
+    if has_mode && apply(&known).is_ok() {
+        return Ok(());
+    }
+    apply(&list_again())
+}
+
+fn apply_listed(listed: &Listed, request: Request, save_default: bool) -> Result<()> {
+    let mode = request.mode;
     let has_standard_size = listed
         .normal
         .iter()
@@ -343,11 +376,6 @@ pub fn apply_mode(
         bpp: current.as_ref().map_or(0, |dm| dm.dmBitsPerPel),
         orientation: current.as_ref().and_then(devmode_orientation),
         vendor: primary_adapter().map(|adapter| adapter.vendor),
-    };
-    let request = Request {
-        mode,
-        scaling,
-        ccd_scaling,
     };
     let flags = if save_default {
         CDS_UPDATEREGISTRY
@@ -473,6 +501,43 @@ mod tests {
             0
         );
         assert_eq!(devmode_fixed_output(&picked), Some(STRETCH_SCALING));
+    }
+
+    #[test]
+    fn modes_are_listed_again_once_when_the_known_ones_do_not_do() {
+        let listed = |sizes: &[Mode]| {
+            let devmodes = sizes.iter().map(|&mode| resolution_devmode(mode, None));
+            Arc::new(Listed {
+                display: None,
+                normal: devmodes.collect(),
+                raw: Vec::new(),
+            })
+        };
+        let new = mode(1800, 1440, 180);
+        let old = mode(1920, 1440, 180);
+        // How often each list was used for a change that works with `works`.
+        let run = |known: &[Mode], works: usize| {
+            let mut used = Vec::new();
+            let mut lists = 0;
+            let result = with_modes(
+                new,
+                listed(known),
+                || {
+                    lists += 1;
+                    listed(&[old, new])
+                },
+                |listed| {
+                    used.push(listed.normal.len());
+                    anyhow::ensure!(listed.normal.len() == works, "refused");
+                    Ok(())
+                },
+            );
+            (result.is_ok(), used, lists)
+        };
+        assert_eq!(run(&[new], 1), (true, vec![1], 0));
+        assert_eq!(run(&[old], 2), (true, vec![2], 1), "added meanwhile");
+        assert_eq!(run(&[new], 2), (true, vec![1, 2], 1), "out of date");
+        assert_eq!(run(&[new], 9), (false, vec![1, 2], 1), "only once");
     }
 
     #[test]

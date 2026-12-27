@@ -20,6 +20,7 @@ vstretch has a real window now. Your settings from 1.x are kept.
 - Change the hotkey by pressing the new keys in the window
 - Set the native resolution, its refresh rate and the stretched refresh rate from a list of what your monitor offers
 - Copy details for a bug report from the General page
+- Read the licenses of vstretch and the software in it from the General page
 - Anonymous usage data, to see what works on which hardware and what to fix first. It is on by default, and you can turn it off on the General page. The README lists everything that is sent
 - A tray icon that turns wide and orange while the screen is stretched
 - The installer opens vstretch after a first installation. Use `-NoLaunch` to skip that
@@ -45,6 +46,8 @@ vstretch has a real window now. Your settings from 1.x are kept.
 - Going native after a stretch with a lower refresh rate brings back the full rate of your monitor
 - vstretch says so when the graphics driver leaves black bars around a stretch
 - Changing the preset during a game no longer stops vstretch from going native when the game closes
+- A broken recovery file no longer stops vstretch from starting
+- The installer keeps variables such as `%USERPROFILE%` in your `PATH` as they are, and tells you when another copy of vstretch is still running
 
 ## [1.4.1] - 2026-12-10
 

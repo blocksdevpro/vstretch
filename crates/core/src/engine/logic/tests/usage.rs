@@ -214,3 +214,28 @@ fn nothing_is_noticed_while_sharing_is_off() {
     pc.say(Command::ShareUsage(false));
     assert_eq!(pc.latest.shares_usage, Some(true));
 }
+
+#[test]
+fn a_screen_that_can_not_be_read_has_not_gone_native() {
+    let mut pc = Pc::new();
+    pc.flip();
+    pc.engine.take_events();
+    pc.pass(minutes(1));
+    for current in [None, Some(WIDE)] {
+        pc.world().current = current;
+        pc.engine.display_changed();
+        assert_eq!(pc.engine.take_events(), []);
+    }
+    // Quitting is the last chance to say that it ended.
+    pc.world().current = None;
+    pc.say(Command::Quit);
+    let events = pc.engine.take_events();
+    let [
+        Event::WentNative {
+            by: Cause::Quit, ..
+        },
+    ] = events[..]
+    else {
+        panic!("{events:?}");
+    };
+}

@@ -8,6 +8,8 @@ use crate::{
     update::tests::available_release,
 };
 
+const INSTALL: Command = Command::InstallUpdate { show_window: true };
+
 fn checks(pc: &Pc) -> usize {
     pc.did().iter().filter(|did| **did == Did::Check).count()
 }
@@ -63,9 +65,9 @@ fn an_asked_check_always_gets_an_answer() {
 fn an_installed_update_restarts_and_reopens_the_window() {
     let mut pc = with_update();
     pc.play(CS2);
-    pc.say(Command::InstallUpdate);
+    pc.say(INSTALL);
     assert_eq!(pc.latest.update, Update::Installing("9.0.0".into()));
-    pc.say(Command::InstallUpdate);
+    pc.say(INSTALL);
     let installs = |did: &Did| matches!(did, Did::Install(_));
     assert_eq!(pc.did().iter().filter(|did| installs(did)).count(), 1);
     // Its own new executable is no reason to leave before it is done.
@@ -93,12 +95,12 @@ fn a_restart_keeps_a_stretch_made_by_hand() {
 #[test]
 fn a_failed_install_can_be_tried_again() {
     let mut pc = with_update();
-    pc.say(Command::InstallUpdate);
+    pc.say(INSTALL);
     pc.engine.update_installed(Err(anyhow!("download failed")));
     pc.check();
     assert_eq!(pc.latest.update, Update::InstallFailed("9.0.0".into()));
     assert_eq!(pc.engine.leaving(), None);
-    pc.say(Command::InstallUpdate);
+    pc.say(INSTALL);
     assert_eq!(pc.latest.update, Update::Installing("9.0.0".into()));
 }
 
@@ -106,13 +108,63 @@ fn a_failed_install_can_be_tried_again() {
 fn quit_goes_native_at_once_but_lets_an_installation_finish() {
     let mut pc = with_update();
     pc.flip();
-    pc.say(Command::InstallUpdate);
+    pc.say(INSTALL);
     pc.say(Command::Quit);
+    assert_eq!(pc.latest.update, Update::Finishing("9.0.0".into()));
     assert_eq!(pc.screen(), Some(NATIVE));
     assert_eq!(pc.engine.leaving(), None);
     // The person is gone already. A game must not stretch now.
     pc.play(CS2);
     assert_eq!(pc.screen(), Some(NATIVE));
+    // Nor may it after the PC slept.
+    pc.engine.power_changed(crate::wake::PowerEvents {
+        suspended: true,
+        woke: true,
+    });
+    pc.pass(Duration::from_secs(20));
+    assert_eq!(pc.screen(), Some(NATIVE));
     pc.engine.update_installed(Ok(()));
     assert_eq!(pc.engine.leaving(), Some(Leave::Quit), "no restart");
+    // The new executable is noticed only now.
+    assert!(!pc.engine.executable_replaced());
+    assert_eq!(pc.engine.leaving(), Some(Leave::Quit));
+}
+
+#[test]
+fn an_update_from_the_tray_does_not_open_the_window() {
+    let mut pc = with_update();
+    pc.say(Command::InstallUpdate { show_window: false });
+    pc.engine.update_installed(Ok(()));
+    let leave = Leave::Restart { show_window: false };
+    assert_eq!(pc.engine.leaving(), Some(leave));
+}
+
+#[test]
+fn no_size_is_tried_while_an_update_replaces_vstretch() {
+    let mut pc = with_update();
+    let size = Size::new(1800, 1440);
+    assert!(pc.latest.can_add(size));
+    pc.say(INSTALL);
+    assert!(!pc.latest.can_add(size));
+    pc.did_to_windows();
+    pc.say(Command::AddSize(size));
+    assert_eq!(pc.did_to_windows(), []);
+}
+
+#[test]
+fn a_restart_does_not_wait_for_the_screen_to_wake_up() {
+    let mut pc = Pc::new();
+    pc.flip();
+    pc.engine.take_events();
+    pc.engine.power_changed(crate::wake::PowerEvents {
+        suspended: true,
+        woke: true,
+    });
+    pc.world().current = Some(NATIVE);
+    assert!(pc.engine.executable_replaced());
+    assert_eq!(
+        pc.engine.next_due(),
+        Some(pc.engine.updates.next_check().unwrap())
+    );
+    assert_eq!(pc.engine.take_events().len(), 1, "it went native");
 }

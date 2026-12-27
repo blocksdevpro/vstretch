@@ -77,8 +77,12 @@ fn hint(snapshot: &Snapshot) -> Hint {
         Hint::new(format!("Stretch to {}", snapshot.stretch_size()))
     };
     let config = &snapshot.config;
-    if config.hotkey_enabled && snapshot.hotkey_problem.is_none() {
-        hint.keys(config.hotkey.clone())
+    if config.hotkey_enabled
+        && snapshot.hotkey_problem.is_none()
+        && let Ok(keys) = vstretch_core::config::hotkey::canonical(&config.hotkey)
+        && !keys.is_empty()
+    {
+        hint.keys(keys)
     } else {
         hint
     }

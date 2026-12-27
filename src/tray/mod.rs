@@ -37,7 +37,8 @@ pub struct Tray {
     stretched: bool,
     /// What Explorer took last. `None` when it refused, so it is tried again.
     picture: Option<Picture>,
-    tooltip: Option<String>,
+    desired_tooltip: String,
+    shown_tooltip: Option<String>,
 }
 
 impl Tray {
@@ -84,7 +85,8 @@ impl Tray {
             menu,
             stretched: snapshot.stretched,
             picture: Some(picture),
-            tooltip: Some(tooltip),
+            desired_tooltip: tooltip.clone(),
+            shown_tooltip: Some(tooltip),
         })
     }
 
@@ -92,24 +94,24 @@ impl Tray {
         // The menu can only refuse a change it already has.
         let _ = self.menu.update(snapshot);
         self.stretched = snapshot.stretched;
+        self.desired_tooltip = tooltip(snapshot);
         self.refresh();
-        let tooltip = tooltip(snapshot);
-        if self.tooltip.as_ref() != Some(&tooltip) {
-            let taken = self.icon.set_tooltip(Some(&tooltip)).is_ok();
-            self.tooltip = taken.then_some(tooltip);
-        }
     }
 
-    /// Picks the icon again for the taskbar's color and scale.
+    /// Picks the icon and tooltip again for the taskbar's color and scale, or
+    /// after Explorer restarts.
     pub fn refresh(&mut self) {
         let picture = Picture::now(self.stretched);
-        if self.picture == Some(picture) {
-            return;
+        if self.picture != Some(picture) {
+            let taken = picture
+                .load()
+                .is_ok_and(|icon| self.icon.set_icon(Some(icon)).is_ok());
+            self.picture = taken.then_some(picture);
         }
-        let taken = picture
-            .load()
-            .is_ok_and(|icon| self.icon.set_icon(Some(icon)).is_ok());
-        self.picture = taken.then_some(picture);
+        if self.shown_tooltip.as_deref() != Some(self.desired_tooltip.as_str()) {
+            let taken = self.icon.set_tooltip(Some(&self.desired_tooltip)).is_ok();
+            self.shown_tooltip = taken.then(|| self.desired_tooltip.clone());
+        }
     }
 
     /// Whether Explorer has the icon, in the taskbar or behind its arrow.
@@ -120,9 +122,13 @@ impl Tray {
     /// Explorer can be too busy to take the icon while someone signs in, and
     /// doesn't ask for it later. This offers it again.
     pub fn show_again(&self) {
+        let message = theme::taskbar_created();
+        if message == 0 {
+            return;
+        }
         let window = HWND(self.icon.window_handle());
         // SAFETY: the window belongs to this thread and lives as long as `icon`.
-        unsafe { SendMessageW(window, theme::taskbar_created(), None, None) };
+        unsafe { SendMessageW(window, message, None, None) };
     }
 
     /// Closes the open menu. True when there was one: Windows is then still

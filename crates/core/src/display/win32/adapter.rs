@@ -130,7 +130,10 @@ fn primary_display_device() -> Result<DISPLAY_DEVICEW> {
 }
 
 pub(super) fn primary_display_name() -> Result<[u16; 32]> {
-    Ok(primary_display_device()?.DeviceName)
+    let mut name = primary_display_device()?.DeviceName;
+    // Callers hand it back to Windows, which reads up to the nul.
+    name[31] = 0;
+    Ok(name)
 }
 
 /// Returns information about the GPU adapter driving the primary display.

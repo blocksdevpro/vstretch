@@ -63,7 +63,7 @@ impl Request {
 fn read(status: u32, answer: &[u8]) -> Answer {
     match status {
         200 => {}
-        404 | 408 | 429 | 500 | 502 | 503 | 504 => return Answer::Later(status),
+        404 | 408 | 429 | 500..=599 => return Answer::Later(status),
         _ => return Answer::Refused(status),
     }
     let answer: Value = serde_json::from_slice(answer).unwrap_or_default();
@@ -93,7 +93,9 @@ mod tests {
         }}"#;
         let again = vec!["b".to_owned()];
         assert_eq!(read(200, answer), Answer::Read { again });
-        assert_eq!(read(503, b"busy"), Answer::Later(503));
+        for busy in [500, 503, 520, 599] {
+            assert_eq!(read(busy, b"busy"), Answer::Later(busy));
+        }
         assert_eq!(read(429, b""), Answer::Later(429));
         assert_eq!(read(401, b"{}"), Answer::Refused(401));
         // A login page of a hotel's Wi-Fi, for example.

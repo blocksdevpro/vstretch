@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [main, develop]
+    tags: ["v*"]
   pull_request:
     branches: [main, develop, v2.0.0]
   workflow_dispatch:
@@ -38,7 +39,11 @@ jobs:
       - name: Lints
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Release build
+        env:
+          VSTRETCH_POSTHOG_KEY: ${{ github.ref_type == 'tag' && secrets.VSTRETCH_POSTHOG_KEY || '' }}
         run: cargo build --release --locked
+      - name: Windows live tray replacement
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/install.Tests.ps1 -TrayExecutable target/release/vstretch.exe
       - name: Release CRT dependency check
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/release-imports.Tests.ps1
       - name: Release version

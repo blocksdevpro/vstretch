@@ -46,7 +46,10 @@ impl KeepDialog {
     pub(crate) fn text(&self, cx: &Context<Self>) -> SharedString {
         let now = cx.background_executor().now();
         let left = self.trial.ends.saturating_duration_since(now);
-        let seconds = left.as_millis().div_ceil(1000);
+        let seconds = left.as_nanos().div_ceil(1_000_000_000);
+        if seconds == 0 {
+            return "Keep it if the picture fills your screen. Going back…".into();
+        }
         let unit = if seconds == 1 { "second" } else { "seconds" };
         format!("Keep it if the picture fills your screen. It goes back in {seconds} {unit}.")
             .into()

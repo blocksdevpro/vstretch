@@ -7,9 +7,11 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use winreg::{
-    RegKey,
+    RegKey, RegValue,
     enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE},
 };
+
+use crate::update::strip_verbatim_prefix;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE: &str = "Vstretch";
@@ -46,8 +48,14 @@ pub(crate) fn registered_executable() -> Result<Option<PathBuf>> {
 pub fn initialize(config: &mut crate::config::Config) -> Result<()> {
     match config.start_with_windows {
         None => {
+            let before = run_entry()?;
             set_enabled(true)?;
-            config.update_and_save(|next| next.start_with_windows = Some(true))
+            config
+                .update_and_save(|next| next.start_with_windows = Some(true))
+                .inspect_err(|_| {
+                    // Nobody would remember that this was done, so it isn't.
+                    let _ = put_back(before);
+                })
         }
         Some(true) => {
             if needs_upgrade_or_repair()? {
@@ -60,10 +68,10 @@ pub fn initialize(config: &mut crate::config::Config) -> Result<()> {
 }
 
 fn clean_path(executable: &Path) -> Result<String> {
-    let raw = executable
+    let path = strip_verbatim_prefix(executable);
+    let path = path
         .to_str()
         .context("startup executable path is not valid Unicode")?;
-    let path = raw.strip_prefix(r"\\?\").unwrap_or(raw);
     ensure!(
         Path::new(path).is_absolute() && !path.contains('"'),
         "invalid startup executable path"
@@ -95,6 +103,26 @@ fn read_run_value() -> Result<Option<String>> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).context("read Vstretch startup entry"),
     }
+}
+
+/// The entry exactly as it is, whatever kind of value that may be.
+fn run_entry() -> Result<Option<RegValue>> {
+    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_READ);
+    match key.and_then(|key| key.get_raw_value(VALUE)) {
+        Ok(entry) => Ok(Some(entry)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).context("read Vstretch startup entry"),
+    }
+}
+
+fn put_back(entry: Option<RegValue>) -> Result<()> {
+    let Some(entry) = entry else {
+        return set_enabled(false);
+    };
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
+        .and_then(|key| key.set_raw_value(VALUE, &entry))
+        .context("put back the Vstretch startup entry")
 }
 
 fn needs_upgrade_or_repair() -> Result<bool> {
@@ -156,7 +184,7 @@ mod tests {
     #[test]
     #[ignore = "temporarily changes the Vstretch startup entry, then restores its original value"]
     fn windows_startup_entry_round_trips() -> Result<()> {
-        use winreg::{RegValue, enums::KEY_QUERY_VALUE};
+        use winreg::enums::KEY_QUERY_VALUE;
 
         struct RestoreEntry {
             key: RegKey,
@@ -213,6 +241,10 @@ mod tests {
         assert_eq!(
             command(Path::new(r"\\?\C:\Tools\vstretch.exe")).unwrap(),
             "\"C:\\Tools\\vstretch.exe\" --background"
+        );
+        assert_eq!(
+            command(Path::new(r"\\?\UNC\server\share\vstretch.exe")).unwrap(),
+            r#""\\server\share\vstretch.exe" --background"#
         );
     }
 

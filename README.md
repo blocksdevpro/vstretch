@@ -139,7 +139,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -InstallDir C:
 
 ## Build from source
 
-You need Windows, [Rust](https://rustup.rs) and the Visual Studio C++ build tools. `rust-toolchain.toml` picks the right Rust version by itself.
+You need Windows, [Rust](https://rustup.rs), the Visual Studio C++ build tools and the Windows SDK (`fxc.exe` for GPUI shaders). `rust-toolchain.toml` picks the right Rust version by itself.
 
 ```powershell
 git clone https://github.com/blocksdevpro/vstretch.git

@@ -70,6 +70,7 @@ impl RenderOnce for Select {
         let now = cx.background_executor().now();
         let menu = window.use_keyed_state((self.id.clone(), "menu"), cx, |_, _| Menu::closed(now));
         let list = List {
+            id: self.id.clone(),
             menu: menu.clone(),
             options: self.options.into(),
             selected: self.selected,
@@ -78,9 +79,10 @@ impl RenderOnce for Select {
 
         let (open, shown) = menu.update(cx, |menu, cx| {
             let attended = press.focus.is_focused(window) && window.is_window_active();
-            if menu.is_open() && (self.disabled || !attended) {
+            if menu.is_open() && (self.disabled || !attended || list.options.is_empty()) {
                 menu.close(now);
             }
+            menu.highlighted = menu.highlighted.filter(|&index| index < list.options.len());
             (menu.is_open(), menu.shown(window, cx))
         });
 
@@ -151,6 +153,7 @@ fn close(menu: &Entity<Menu>, cx: &mut App) {
 /// The options and the state of their list, as every handler needs them.
 #[derive(Clone)]
 struct List {
+    id: ElementId,
     menu: Entity<Menu>,
     options: Rc<[SharedString]>,
     selected: usize,
@@ -171,7 +174,8 @@ impl List {
 
     fn choose(&self, index: usize, window: &mut Window, cx: &mut App) {
         close(&self.menu, cx);
-        if index != self.selected
+        if index < self.options.len()
+            && index != self.selected
             && let Some(on_change) = &self.on_change
         {
             on_change(index, window, cx);
@@ -181,6 +185,9 @@ impl List {
     /// Moves the highlight by this many options, stopping at the ends. Opens the
     /// list first when it is closed.
     fn step(&self, by: isize, cx: &mut App) {
+        if self.options.is_empty() {
+            return;
+        }
         if !self.menu.read(cx).is_open() {
             return self.open(Some(self.selected), cx);
         }
@@ -301,6 +308,6 @@ impl List {
                         }
                     })
             }));
-        with_bar("bar", &scroll, px(0.), list, window, cx)
+        with_bar((self.id.clone(), "bar"), &scroll, px(0.), list, window, cx)
     }
 }

@@ -19,11 +19,11 @@ use windows::Win32::{
     UI::{
         HiDpi::{GetDpiForMonitor, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
-            DestroyIcon, GetWindowRect, HICON, ICON_BIG, ICON_SMALL, IsIconic, IsWindowVisible,
-            IsZoomed, SM_CXBORDER, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SPI_GETCLIENTAREAANIMATION,
-            SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
-            SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
-            USER_DEFAULT_SCREEN_DPI, WM_SETICON,
+            DestroyIcon, GetWindowRect, HICON, ICON_BIG, ICON_SMALL, IsIconic, IsWindow,
+            IsWindowVisible, IsZoomed, SM_CXBORDER, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
+            SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL,
+            SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
+            ShowWindow, SystemParametersInfoW, USER_DEFAULT_SCREEN_DPI, WM_SETICON,
         },
     },
 };
@@ -43,7 +43,7 @@ impl NativeWindow {
         }
     }
 
-    pub fn screen(self) -> Screen {
+    pub fn screen(self) -> Option<Screen> {
         // SAFETY: a window that is gone gives the nearest monitor instead.
         screen(unsafe { MonitorFromWindow(self.0, MONITOR_DEFAULTTONEAREST) })
     }
@@ -140,6 +140,25 @@ impl NativeWindow {
             )
         };
     }
+
+    /// Drops the borrowed icons before `WindowIcons` destroys them, in case
+    /// Windows hasn't finished destroying the window yet.
+    pub fn clear_icons(self) {
+        // SAFETY: only clears icon pointers on a still-valid window on this thread.
+        unsafe {
+            if !IsWindow(Some(self.0)).as_bool() {
+                return;
+            }
+            for kind in [ICON_SMALL, ICON_BIG] {
+                SendMessageW(
+                    self.0,
+                    WM_SETICON,
+                    Some(WPARAM(kind as usize)),
+                    Some(LPARAM(0)),
+                );
+            }
+        }
+    }
 }
 
 /// Keeps the window's icons alive while it uses them.
@@ -186,13 +205,13 @@ impl Drop for OwnedIcon {
 }
 
 /// The monitor that has the tray.
-pub fn tray_screen() -> Screen {
-    // SAFETY: plain values in and out. There is always a primary monitor.
+pub fn tray_screen() -> Option<Screen> {
+    // SAFETY: plain values in and out.
     screen(unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) })
 }
 
 /// The monitor that has most of `area`, or the nearest one.
-pub fn screen_with(area: Area) -> Screen {
+pub fn screen_with(area: Area) -> Option<Screen> {
     let rect = RECT {
         left: area.left,
         top: area.top,
@@ -203,28 +222,45 @@ pub fn screen_with(area: Area) -> Screen {
     screen(unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST) })
 }
 
-fn screen(monitor: HMONITOR) -> Screen {
+fn screen(monitor: HMONITOR) -> Option<Screen> {
+    if monitor.is_invalid() {
+        return None;
+    }
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     let (mut dpi, mut same) = (USER_DEFAULT_SCREEN_DPI, 0);
     // SAFETY: the outputs are writable for the calls, and cbSize is set.
-    unsafe {
-        let _ = GetMonitorInfoW(monitor, &mut info);
-        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+    let ok = unsafe {
+        let ok = GetMonitorInfoW(monitor, &mut info).as_bool();
+        if ok {
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        }
+        ok
+    };
+    if !ok {
+        return None;
     }
     let work = info.rcWork;
-    Screen {
+    let (width, height) = (work.right - work.left, work.bottom - work.top);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    Some(Screen {
         monitor: monitor.0 as isize,
         work: Area {
             left: work.left,
             top: work.top,
-            width: work.right - work.left,
-            height: work.bottom - work.top,
+            width,
+            height,
         },
-        dpi,
-    }
+        dpi: if dpi == 0 {
+            USER_DEFAULT_SCREEN_DPI
+        } else {
+            dpi
+        },
+    })
 }
 
 /// The visible size of a window with this much room for content.

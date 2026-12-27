@@ -208,6 +208,10 @@ pub(super) fn panel_mode_among(available: &[Mode]) -> Result<Mode> {
         // SAFETY: infoType was checked before reading the target-mode union.
         let target_mode = unsafe { mode.Anonymous.targetMode };
         let video = target_mode.targetVideoSignalInfo;
+        // A monitor that is just waking up can have no signal yet.
+        if video.activeSize.cx == 0 || video.activeSize.cy == 0 {
+            continue;
+        }
         let signal = Signal {
             size: (video.activeSize.cx, video.activeSize.cy),
             vsync: (video.vSyncFreq.Numerator, video.vSyncFreq.Denominator),

@@ -296,3 +296,147 @@ fn trying_a_size_is_not_reported_as_stretching() {
         "{events:?}"
     );
 }
+
+#[test]
+fn the_rate_the_driver_saved_is_remembered() {
+    let mut pc = Pc::on_trial();
+    pc.world().saved_rate = 179;
+    pc.say(Command::KeepSize(true));
+    let saved = mode(1800, 1440, 179);
+    assert_eq!(pc.latest.config.added, [added(saved)]);
+    pc.did_to_windows();
+    pc.say(Command::RemoveSize(NEW.size()));
+    assert_eq!(pc.did_to_windows()[0], Did::Remove(saved));
+}
+
+#[test]
+fn a_saved_size_is_remembered_even_if_the_way_back_failed() {
+    let mut pc = Pc::on_trial();
+    pc.world().trial_is_stuck = true;
+    pc.say(Command::KeepSize(true));
+    assert_eq!(pc.latest.config.added, [added(NEW)]);
+    assert_eq!(pc.screen(), Some(NATIVE), "Windows went back instead");
+    assert_eq!(pc.notice(), None);
+
+    // Windows can't go back either.
+    let mut pc = Pc::on_trial();
+    pc.world().trial_is_stuck = true;
+    pc.world().refused.push(NATIVE);
+    pc.say(Command::KeepSize(true));
+    assert_eq!(pc.latest.config.added, [added(NEW)]);
+    assert_eq!(pc.notice(), Some(Notice::CantGoNative));
+}
+
+#[test]
+fn a_saved_size_that_windows_does_not_list_is_taken_out_again() {
+    let mut pc = Pc::on_trial();
+    pc.world().is_unlisted = true;
+    pc.say(Command::KeepSize(true));
+    assert_eq!(pc.did_to_windows(), [KEPT, Did::Remove(NEW)]);
+    pc.is_back();
+    assert_eq!(pc.notice(), Some(Notice::CantAdd(NEW.size())));
+
+    // The monitor is gone, so nothing can be known about it.
+    let mut pc = Pc::on_trial();
+    pc.world().panel = None;
+    pc.say(Command::KeepSize(true));
+    assert!(pc.did_to_windows().contains(&Did::Remove(NEW)));
+    assert_eq!(pc.latest.config.added, []);
+}
+
+#[test]
+fn a_stretch_from_before_the_trial_comes_back_after_sleep() {
+    let events = |suspended, woke| PowerEvents { suspended, woke };
+    for was_stretched in [true, false] {
+        let mut pc = Pc::new();
+        if was_stretched {
+            pc.flip();
+        }
+        pc.add();
+        // The monitor turning on is no answer.
+        pc.engine.power_changed(events(false, true));
+        assert!(pc.latest.trial.is_some());
+        pc.did_to_windows();
+        pc.engine.power_changed(events(true, false));
+        pc.check();
+        assert_eq!(pc.did_to_windows(), [UNDONE], "not while it gets dark");
+        assert_eq!(pc.screen(), Some(NATIVE));
+        pc.engine.power_changed(events(false, true));
+        pc.pass(Duration::from_secs(20));
+        let after = if was_stretched { WIDE } else { NATIVE };
+        assert_eq!(pc.screen(), Some(after));
+    }
+}
+
+#[test]
+fn a_late_answer_does_not_hide_what_went_wrong() {
+    let mut pc = Pc::on_trial();
+    pc.world().trial_is_stuck = true;
+    pc.world().refused.push(NATIVE);
+    pc.pass(TRIAL_TIME);
+    assert_eq!(pc.notice(), Some(Notice::CantGoNative));
+    pc.say(Command::KeepSize(true));
+    assert_eq!(pc.notice(), Some(Notice::CantGoNative));
+    assert_eq!(pc.latest.config.added, []);
+
+    // Nor does it count as something else than quitting.
+    let mut pc = Pc::new();
+    pc.flip();
+    pc.world().refused.push(NATIVE);
+    pc.say(Command::Quit);
+    pc.say(Command::KeepSize(false));
+    pc.say(Command::Quit);
+    assert!(pc.engine.leaving().is_some());
+}
+
+#[test]
+fn another_monitor_gets_a_new_chance() {
+    let changes: [fn(&mut World); 3] = [
+        |world| world.monitor = Some("second".into()),
+        |world| world.panel = Some(FULL_HD),
+        |world| world.vendor = GpuVendor::Intel,
+    ];
+    for change in changes {
+        let mut pc = Pc::with(|world, _| world.refused = vec![NEW]);
+        pc.add();
+        assert_eq!(pc.latest.refused, [NEW.size()]);
+        pc.pass(Duration::from_secs(10));
+        pc.engine.display_changed();
+        assert_eq!(pc.latest.refused, [NEW.size()], "still the same one");
+        change(&mut pc.world());
+        pc.engine.display_changed();
+        pc.check();
+        assert_eq!(pc.latest.refused, []);
+    }
+}
+
+#[test]
+fn removing_a_size_forgets_everything_about_it() {
+    let mut pc = Pc::with(|world, config| {
+        world.added = vec![NEW];
+        config.added = vec![added(NEW)];
+        config.stretch = Profile::new(1800, 1440);
+        config.custom = Some(Profile::new(1800, 1440));
+    });
+    // Waking up would bring the stretch back.
+    pc.flip();
+    pc.engine.power_changed(PowerEvents {
+        suspended: true,
+        woke: true,
+    });
+    pc.say(Command::RemoveSize(NEW.size()));
+    assert_eq!(pc.latest.config.custom, None);
+    pc.did_to_windows();
+    pc.pass(Duration::from_secs(20));
+    assert_eq!(pc.did_to_windows(), []);
+    assert_eq!(pc.screen(), Some(NATIVE));
+
+    // Another custom size has nothing to do with it.
+    let mut pc = Pc::with(|world, config| {
+        world.added = vec![NEW];
+        config.added = vec![added(NEW)];
+        config.custom = Some(Profile::new(1440, 1080));
+    });
+    pc.say(Command::RemoveSize(NEW.size()));
+    assert_eq!(pc.latest.config.custom, Some(Profile::new(1440, 1080)));
+}

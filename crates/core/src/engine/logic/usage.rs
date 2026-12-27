@@ -100,13 +100,18 @@ impl<S: System> Engine<S> {
 
     /// Reports that the screen was stretched or went native, once it is done.
     pub(super) fn note_screen(&mut self) {
-        let cause = self.usage.cause.take().unwrap_or(Cause::Other);
         // Windows may reset the screen while it sleeps. If the stretch comes
         // back, nothing happened.
         // Trying a size out isn't using it either.
         if self.wake.is_pending() || self.wake.is_asleep() || self.trial.is_some() {
             return;
         }
+        // A screen that can't be read hasn't gone native. Nobody asks again after
+        // leaving, though.
+        if self.screen.current.is_none() && self.leaving.is_none() {
+            return;
+        }
+        let cause = self.usage.cause.take().unwrap_or(Cause::Other);
         let is_stretched = self.is_stretched();
         if is_stretched {
             for session in &mut self.usage.sessions {

@@ -25,6 +25,8 @@ struct Words {
     can_flip: bool,
     update: Option<String>,
     can_update: bool,
+    quit: &'static str,
+    can_quit: bool,
 }
 
 impl Words {
@@ -39,17 +41,24 @@ impl Words {
             flip.push('\t');
             flip.push_str(&keys);
         }
+        let finishing = matches!(snapshot.update, Update::Finishing(_));
         // After a failed try the update is still there, and a click tries again.
         let (version, can_update) = match &snapshot.update {
             Update::Ready(version) | Update::InstallFailed(version) => (Some(version), true),
-            Update::Installing(version) => (Some(version), false),
+            Update::Installing(version) | Update::Finishing(version) => (Some(version), false),
             _ => (None, true),
         };
         Self {
             flip,
-            can_flip: snapshot.switching.is_none(),
+            can_flip: snapshot.switching.is_none() && !finishing,
             update: version.map(|version| format!("Update to {version}")),
             can_update,
+            quit: if finishing {
+                "Finishing update…"
+            } else {
+                "Quit vstretch"
+            },
+            can_quit: !finishing,
         }
     }
 }
@@ -69,6 +78,7 @@ pub(super) struct TrayMenu {
     pub(super) root: Menu,
     flip: MenuItem,
     update: MenuItem,
+    quit: MenuItem,
     words: Words,
 }
 
@@ -82,11 +92,12 @@ impl TrayMenu {
             words.can_update,
             None,
         );
+        let quit = MenuItem::with_id(QUIT, words.quit, words.can_quit, None);
         let root = Menu::with_items(&[
             &flip,
             &MenuItem::with_id(SETTINGS, "Settings", true, None),
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id(QUIT, "Quit vstretch", true, None),
+            &quit,
         ])?;
         if words.update.is_some() {
             root.insert(&update, UPDATE_POSITION)?;
@@ -95,6 +106,7 @@ impl TrayMenu {
             root,
             flip,
             update,
+            quit,
             words,
         })
     }
@@ -116,6 +128,12 @@ impl TrayMenu {
         if words.can_update != self.words.can_update {
             self.update.set_enabled(words.can_update);
         }
+        if words.quit != self.words.quit {
+            self.quit.set_text(words.quit);
+        }
+        if words.can_quit != self.words.can_quit {
+            self.quit.set_enabled(words.can_quit);
+        }
         match (&self.words.update, &words.update) {
             (None, Some(_)) => self.root.insert(&self.update, UPDATE_POSITION)?,
             (Some(_), None) => self.root.remove(&self.update)?,
@@ -134,5 +152,64 @@ pub(super) fn action(id: &MenuId) -> Option<Action> {
         UPDATE => Some(Action::InstallUpdate),
         QUIT => Some(Action::Quit),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use vstretch_core::{config::Config, display::GpuVendor, engine::Target};
+
+    use super::*;
+
+    fn snapshot() -> Snapshot {
+        Snapshot {
+            config: Config::default(),
+            current: None,
+            native: None,
+            panel: None,
+            modes: Arc::new([]),
+            vendor: GpuVendor::Nvidia,
+            stretched: false,
+            switching: None,
+            waiting: false,
+            stretched_for: None,
+            running: Vec::new(),
+            trial: None,
+            refused: Vec::new(),
+            notice: None,
+            hotkey_problem: None,
+            starts_with_windows: false,
+            shares_usage: None,
+            update: Update::Latest,
+        }
+    }
+
+    #[test]
+    fn words_reflect_state_and_finishing_update() {
+        let mut now = snapshot();
+        let words = Words::of(&now);
+        assert!(words.flip.starts_with("Stretch to "));
+        assert!(words.can_flip);
+        assert_eq!(words.update, None);
+        assert_eq!(words.quit, "Quit vstretch");
+        assert!(words.can_quit);
+
+        now.switching = Some(Target::Stretch);
+        assert!(!Words::of(&now).can_flip);
+
+        now.switching = None;
+        now.update = Update::Ready("2.1.0".into());
+        let words = Words::of(&now);
+        assert_eq!(words.update.as_deref(), Some("Update to 2.1.0"));
+        assert!(words.can_update);
+
+        now.update = Update::Finishing("2.1.0".into());
+        let words = Words::of(&now);
+        assert!(!words.can_flip);
+        assert!(!words.can_update);
+        assert_eq!(words.quit, "Finishing update…");
+        assert!(!words.can_quit);
     }
 }

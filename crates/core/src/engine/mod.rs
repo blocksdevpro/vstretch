@@ -69,7 +69,10 @@ pub enum Command {
     ShareUsage(bool),
     CheckForUpdates,
     /// Installs the update in [`Update::Ready`], then asks to restart.
-    InstallUpdate,
+    /// `show_window` is true when pressed in the window, so it reopens.
+    InstallUpdate {
+        show_window: bool,
+    },
     /// The window opened: read again anything that may have changed outside.
     Refresh,
     /// Goes native if stretched, then sends [`Event::Exit`].
@@ -92,7 +95,7 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Restart {
     pub executable: PathBuf,
-    /// True when the person pressed the button in the window, so it reopens.
+    /// True when the person installed it from the window, so it reopens.
     pub show_window: bool,
 }
 

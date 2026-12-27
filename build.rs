@@ -17,6 +17,6 @@ fn main() {
             format!("VERSION_PATCH={}", version("_PATCH")),
         ],
     )
-    .manifest_optional()
+    .manifest_required()
     .unwrap();
 }

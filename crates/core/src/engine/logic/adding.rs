@@ -7,6 +7,8 @@
 
 use std::time::Duration;
 
+use anyhow::ensure;
+
 use super::{Engine, Notice, System, Target};
 use crate::{
     config::{Config, Profile, presets},
@@ -24,7 +26,7 @@ pub(super) struct OnTrial {
     /// What the screen goes back to.
     before: Option<Mode>,
     /// The screen was stretched until the trial, and will be again.
-    was_stretched: bool,
+    pub(super) was_stretched: bool,
 }
 
 impl<S: System> Engine<S> {
@@ -79,7 +81,7 @@ impl<S: System> Engine<S> {
             | Command::NativeSize(_)
             | Command::NativeRefresh(_)
             | Command::StretchRefresh(_)
-            | Command::InstallUpdate => {}
+            | Command::InstallUpdate { .. } => {}
             _ => return Some(command),
         }
         None
@@ -92,13 +94,24 @@ impl<S: System> Engine<S> {
             return;
         };
         let size = trial.shown.size;
-        let ended = self.change(Target::Native, |system| system.end_trial(keep));
-        self.go_back_to(trial.before);
-        match ended {
-            Ok(()) if keep => self.remember_added(size),
-            Err(error) if keep => self.refuse(size, format!("{error:#}")),
-            Err(error) => last_error::record(&format!("{error:#}")),
-            Ok(()) => {}
+        if keep {
+            let kept = self.change(Target::Native, S::keep_size);
+            if let Ok(kept) = &kept
+                && let Err(error) = &kept.restored
+            {
+                last_error::record(&format!("going back after adding {size}: {error:#}"));
+            }
+            self.go_back_to(trial.before);
+            match kept {
+                Ok(kept) => self.remember_added(kept.mode),
+                Err(error) => self.refuse(size, format!("{error:#}")),
+            }
+        } else {
+            let undone = self.change(Target::Native, S::undo_size);
+            self.go_back_to(trial.before);
+            if let Err(error) = undone {
+                last_error::record(&format!("{error:#}"));
+            }
         }
         self.stretch_as_before(trial.was_stretched);
     }
@@ -113,7 +126,9 @@ impl<S: System> Engine<S> {
 
     /// The driver has done this already, unless something went wrong with it.
     fn go_back_to(&mut self, before: Option<Mode>) {
-        let Some(before) = before.filter(|before| self.screen.current != Some(*before)) else {
+        let current = self.screen.current;
+        let is_back = |before: &Mode| current.is_some_and(|now| now.matches_approx(*before));
+        let Some(before) = before.filter(|before| !is_back(before)) else {
             return;
         };
         let result = if Some(before) == self.native() {
@@ -121,28 +136,40 @@ impl<S: System> Engine<S> {
         } else {
             self.change(Target::Native, |system| system.give_back(before))
         };
+        let result = result.and_then(|applied| {
+            ensure!(
+                applied.matches_approx(before),
+                "Windows applied {} instead of {}",
+                applied.label(),
+                before.label()
+            );
+            Ok(())
+        });
         if let Err(error) = result {
             self.fail(Notice::CantGoNative, format!("{error:#}"));
         }
     }
 
-    fn remember_added(&mut self, size: Size) {
-        self.read_screen();
-        let Some(native) = self.screen.panel.filter(|_| self.offers(size, None)) else {
-            self.refuse(size, "the driver kept it, but Windows doesn't list it");
-            return;
-        };
+    /// `mode` is what the driver saved. Unless it is remembered here, it has to
+    /// go again: nobody could ever remove it.
+    fn remember_added(&mut self, mode: Mode) {
+        let size = mode.size();
         let added = Profile {
-            refresh: Some(native.refresh),
+            refresh: Some(mode.refresh),
             ..Profile::new(size.width, size.height)
         };
+        self.read_screen();
+        if self.screen.panel.is_none() || !self.offers(size, None) {
+            self.take_out(&added);
+            self.refuse(size, "the driver kept it, but Windows doesn't list it");
+            return;
+        }
         let mut next = Config {
             stretch: Profile::new(size.width, size.height),
             ..self.config.clone()
         };
         next.added.retain(|old| old.size() != size);
         next.added.push(added.clone());
-        // One that nobody remembers could never be removed here.
         if !self.store(next) {
             self.take_out(&added);
         }
@@ -156,6 +183,8 @@ impl<S: System> Engine<S> {
         if !self.games.running.is_empty() {
             return;
         }
+        // The stretch to bring back could be the size that goes away.
+        self.stop_waking();
         if self.config.native.as_ref().map(Profile::size) == Some(size) {
             self.set_native_size(None);
         }
@@ -170,8 +199,11 @@ impl<S: System> Engine<S> {
         }
         let mut next = self.config.clone();
         next.added.retain(|added| added.size() != size);
-        if next.stretch.size() == size && !self.offers(size, None) {
-            next.stretch = presets::best_default_stretch(&self.screen.modes, self.screen.panel);
+        if !self.offers(size, None) {
+            if next.stretch.size() == size {
+                next.stretch = presets::best_default_stretch(&self.screen.modes, self.screen.panel);
+            }
+            next.custom = next.custom.filter(|custom| custom.size() != size);
         }
         self.store(next);
     }

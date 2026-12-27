@@ -57,6 +57,10 @@ impl Press {
         });
         let mut arrived = false;
         state.update(cx, |state, _| {
+            if disabled {
+                state.over = false;
+                state.down = false;
+            }
             let focused = state.focus.is_focused(window);
             if focused != state.focused {
                 state.focused = focused;

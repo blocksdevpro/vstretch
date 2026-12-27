@@ -13,7 +13,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 pub use win32::{GpuVendor, available_modes, current_mode, diagnose, panel_mode, primary_adapter};
-pub(crate) use win32::{apply_mode, desktop_snapshot, saved_mode};
+pub(crate) use win32::{apply_mode, desktop_snapshot, display_identity, saved_mode};
 
 use crate::config::Profile;
 
@@ -90,10 +90,16 @@ impl DesktopSnapshot {
     ///
     /// AMD drivers often omit GDI `DM_DISPLAYFIXEDOUTPUT` while reporting
     /// `DISPLAYCONFIG_SCALING_STRETCHED` through CCD, so either signal proves
-    /// stretch scaling is already active.
-    pub(crate) fn matches_settings(&self, mode: Mode, scaling: Option<u32>) -> bool {
+    /// stretch scaling is already active. Those drivers leave `scaling` out of a
+    /// recorded desktop too, so `ccd_scaling` says how that one was scaled.
+    pub(crate) fn matches_settings(
+        &self,
+        mode: Mode,
+        scaling: Option<u32>,
+        ccd_scaling: Option<u32>,
+    ) -> bool {
         let scaling_matches = match scaling {
-            None => true,
+            None => ccd_scaling.is_none() || self.ccd_scaling == ccd_scaling,
             Some(value) if value == win32::STRETCH_SCALING => {
                 self.scaling == Some(value)
                     || self.ccd_scaling == Some(win32::CCD_SCALING_STRETCHED)
@@ -428,22 +434,26 @@ mod tests {
             scaling: None,
             ccd_scaling: Some(win32::CCD_SCALING_STRETCHED),
         };
-        assert!(
-            amd_stretched.matches_settings(mode(1440, 1080, 144), Some(win32::STRETCH_SCALING))
-        );
+        let is_stretch = |desktop: &DesktopSnapshot| {
+            desktop.matches_settings(mode(1440, 1080, 144), Some(win32::STRETCH_SCALING), None)
+        };
+        assert!(is_stretch(&amd_stretched));
+        // The same size, scaled the way it was before the stretch or not.
+        let restores = |ccd| amd_stretched.matches_settings(mode(1440, 1080, 144), None, ccd);
+        assert!(restores(None));
+        assert!(restores(Some(win32::CCD_SCALING_STRETCHED)));
+        assert!(!restores(Some(4)));
 
         let aspect_centered = DesktopSnapshot {
             ccd_scaling: Some(4),
             ..amd_stretched.clone()
         };
-        assert!(
-            !aspect_centered.matches_settings(mode(1440, 1080, 144), Some(win32::STRETCH_SCALING))
-        );
+        assert!(!is_stretch(&aspect_centered));
 
         let unknown = DesktopSnapshot {
             ccd_scaling: None,
             ..amd_stretched
         };
-        assert!(!unknown.matches_settings(mode(1440, 1080, 144), Some(win32::STRETCH_SCALING)));
+        assert!(!is_stretch(&unknown));
     }
 }

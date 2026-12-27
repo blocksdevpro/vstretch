@@ -53,7 +53,7 @@ impl PresetList {
         let choice = |size| Choice {
             size,
             note: note(monitor, size),
-            added: snapshot.is_added(size),
+            added: snapshot.is_added(size) && snapshot.running.is_empty(),
         };
 
         // A size typed by hand, those that vstretch added, and one from an older
@@ -165,7 +165,8 @@ fn note(monitor: Monitor, size: Size) -> Option<String> {
     }
     let native = monitor.native?.refresh;
     let fastest = *monitor.rates(size).first()?;
-    (fastest * 100 <= native * SLOWER_PERCENT).then(|| format!("Only {fastest} Hz"))
+    (u64::from(fastest) * 100 <= u64::from(native) * u64::from(SLOWER_PERCENT))
+        .then(|| format!("Only {fastest} Hz"))
 }
 
 #[cfg(test)]
@@ -475,6 +476,16 @@ mod tests {
         assert_eq!(removable, [Size::new(1500, 1080), Size::new(1800, 1440)]);
         assert_eq!(text(&list)[0], "Custom, looks 28% wider: 1500x1080");
         assert!(missing(&list).contains(&"1620x1080 3:2".into()));
+
+        // Never while a game owns the screen (matches Add).
+        snapshot.running = vec![&GAMES[0]];
+        let list = PresetList::new(&snapshot);
+        assert!(
+            list.groups
+                .iter()
+                .flat_map(|group| &group.choices)
+                .all(|choice| !choice.added)
+        );
     }
 
     #[test]

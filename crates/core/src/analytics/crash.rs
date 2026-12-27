@@ -3,7 +3,14 @@
 //! Only the place in the source code is kept. The message of a panic can hold
 //! anything, so it stays out.
 
-use std::{fs, panic::PanicHookInfo, path::Path, thread, time::Duration};
+use std::{
+    fs,
+    panic::PanicHookInfo,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -13,6 +20,14 @@ use super::KEY;
 use crate::{VERSION, config::Config};
 
 const FILE: &str = "crash.json";
+
+/// Whether the person shares usage data. Off until the settings were read.
+static MAY_NOTE: AtomicBool = AtomicBool::new(false);
+
+/// Follows the switch in the window, for a panic that can't ask any more.
+pub(super) fn allow(may_share: bool) {
+    MAY_NOTE.store(may_share, Ordering::Relaxed);
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Crash {
@@ -24,9 +39,10 @@ pub(crate) struct Crash {
     ran_for_seconds: u64,
 }
 
-/// Call from the panic hook, after vstretch ran for `ran_for`.
+/// Call from the panic hook, after vstretch ran for `ran_for`. Writes nothing
+/// unless usage data is shared.
 pub fn note_crash(panic: &PanicHookInfo, ran_for: Duration) {
-    if KEY.is_none() {
+    if KEY.is_none() || !MAY_NOTE.load(Ordering::Relaxed) {
         return;
     }
     let Some(place) = panic.location() else {

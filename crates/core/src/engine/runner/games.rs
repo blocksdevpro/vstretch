@@ -118,13 +118,21 @@ impl GameWatch {
         if self.is_front(process_id) {
             return;
         }
-        self.front = Some(process_id);
-        match game::program(process_id) {
+        self.see(process_id, game::program(process_id));
+    }
+
+    fn see(&mut self, process_id: u32, program: Program) {
+        match program {
             Program::Game(game) => {
+                self.front = Some(process_id);
                 self.in_front = Some(game);
                 self.add(process_id, game);
             }
-            Program::Other => self.in_front = None,
+            Program::Other => {
+                self.front = Some(process_id);
+                self.in_front = None;
+            }
+            // Not in front as far as anyone knows, so the next check asks again.
             Program::Unknown => {}
         }
     }
@@ -177,5 +185,30 @@ impl GameWatch {
                 process: process.ok().map(OwnedHandle),
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_windows_says_nothing_about_is_asked_for_again() {
+        let mut watch = GameWatch::default();
+        // This process is open for as long as the test runs.
+        let id = std::process::id();
+        watch.see(id, Program::Unknown);
+        assert!(!watch.is_front(id));
+        watch.see(id, Program::Game(&GAMES[0]));
+        assert!(watch.is_front(id));
+        assert_eq!(watch.in_front, Some(&GAMES[0]));
+        // The game stays the one in front until something else is known to be.
+        let other = id + 1;
+        watch.see(other, Program::Unknown);
+        assert!(watch.is_front(id) && !watch.is_front(other));
+        assert_eq!(watch.in_front, Some(&GAMES[0]));
+        watch.see(other, Program::Other);
+        assert!(watch.is_front(other));
+        assert_eq!(watch.in_front, None);
     }
 }

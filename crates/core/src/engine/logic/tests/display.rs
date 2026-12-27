@@ -410,3 +410,43 @@ fn a_native_set_during_the_delay_does_not_overtake_the_flip() {
         [Did::Stretch(WIDE), Did::Save(_), Did::Target(FULL_HD)]
     ));
 }
+
+#[test]
+fn another_monitor_with_the_same_size_is_noticed_right_after_a_switch() {
+    let mut pc = Pc::new();
+    pc.flip();
+    let looks = pc.world().looks;
+    // Someone plugs in a monitor that shows the same mode and has another panel.
+    pc.world().monitor = Some("second".into());
+    pc.world().panel = Some(FULL_HD);
+    pc.outside(WIDE);
+    assert_eq!(pc.world().looks, looks + 1);
+    assert_eq!(pc.latest.panel, Some(FULL_HD));
+    // From here on it is the known one.
+    pc.outside(WIDE);
+    assert_eq!(pc.world().looks, looks + 1);
+    pc.flip();
+    assert_eq!(pc.screen(), Some(FULL_HD));
+
+    // Windows doesn't say which monitor it is, so it has to be read every time.
+    let mut pc = Pc::with(|world, _| world.monitor = None);
+    pc.flip();
+    let looks = pc.world().looks;
+    pc.outside(WIDE);
+    assert_eq!(pc.world().looks, looks + 1);
+}
+
+#[test]
+fn a_crash_goes_back_to_a_new_native_even_when_it_looks_native_now() {
+    let mut pc = Pc::new();
+    pc.flip();
+    pc.engine.power_changed(crate::wake::PowerEvents {
+        suspended: true,
+        woke: true,
+    });
+    // Windows shows the new native for a moment, and the stretch comes back.
+    pc.outside(FULL_HD);
+    pc.did_to_windows();
+    pc.say(Command::NativeSize(Some(FULL_HD.size())));
+    assert!(pc.did_to_windows().contains(&Did::Target(FULL_HD)));
+}

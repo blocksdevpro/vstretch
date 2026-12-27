@@ -8,6 +8,7 @@ use crate::{
     autostretch::{Action, GameActivity},
     display::Mode,
     game::Game,
+    last_error,
     wake::{self, PowerEvents, WakePlan},
 };
 
@@ -55,12 +56,14 @@ impl<S: System> Engine<S> {
     /// Windows says the display changed. It may have been vstretch, a game or
     /// the person: the state machine keeps its hands off what isn't its own.
     pub(in crate::engine) fn display_changed(&mut self) {
-        // Windows also reports vstretch's own changes. The monitor is the same
-        // then, so there is nothing to read that isn't known.
+        // Windows also reports vstretch's own changes. There is nothing to read
+        // then that isn't known, as long as the monitor is still the same one.
         let now = self.system.now();
         let is_echo = self.switched_at.is_some_and(|end| now < end + ECHO)
             && self.screen.current.is_some()
-            && self.screen.current == self.system.current();
+            && self.screen.current == self.system.current()
+            && self.monitor.is_some()
+            && self.monitor == self.system.monitor();
         if !is_echo {
             self.read_screen();
         }
@@ -77,7 +80,11 @@ impl<S: System> Engine<S> {
 
     pub(in crate::engine) fn power_changed(&mut self, events: PowerEvents) {
         self.note_power(events);
-        self.end_trial(false);
+        // Nobody can judge a size on a dark screen. A stretch from before the
+        // trial comes back after waking, not while the monitors go off.
+        if events.suspended {
+            self.drop_trial();
+        }
         // Windows can report one wake twice. The second must not count as a
         // look, or the display gets less time to settle.
         if self.wake.is_pending() && !events.suspended {
@@ -92,9 +99,21 @@ impl<S: System> Engine<S> {
     pub(super) fn look_after_waking(&mut self, events: PowerEvents) {
         self.read_screen();
         self.wake_look = None;
+        if self.leaving.is_some() || self.updates.quitting {
+            self.stop_waking();
+            return;
+        }
         let known = self.screen.current.is_some();
         let plan = self.wake.observe(events, self.is_stretched(), known);
-        if plan != WakePlan::Idle {
+        if plan == WakePlan::Idle {
+            // No time is left to try again, unless the PC sleeps once more.
+            if let Some((notice, cause)) = self.wake_problem.take()
+                && !self.wake.is_asleep()
+                && !self.is_stretched()
+            {
+                self.fail(notice, cause);
+            }
+        } else {
             let policy = self.config.auto_policy();
             let activity = self.games.activity();
             if self.auto.allows_stretch_after_wake(policy, activity) {
@@ -104,20 +123,30 @@ impl<S: System> Engine<S> {
                 self.wake_look = Some(self.system.now() + wake::TICK);
                 return;
             }
-            self.wake.cancel();
+            self.stop_waking();
         }
         self.follow_games();
     }
 
+    /// Monitors can take a while to wake up, so a failure is only written down.
     fn stretch_again(&mut self) {
         let profile = self.config.stretch.clone();
-        match self.show_stretch(&profile) {
-            Ok(applied) => self.auto.reapplied(applied),
-            Err(error) => self.fail(
-                Notice::CantUse(profile.size()),
-                format!("stretching again after waking: {error:#}"),
-            ),
-        }
+        let (notice, cause) = if self.native().is_none() {
+            let cause = "Windows didn't report a native mode".into();
+            (Notice::NativeUnknown, cause)
+        } else {
+            match self.show_stretch(&profile) {
+                Ok(applied) => {
+                    self.auto.reapplied(applied);
+                    self.wake_problem = None;
+                    return;
+                }
+                Err(error) => (Notice::CantUse(profile.size()), format!("{error:#}")),
+            }
+        };
+        let cause = format!("stretching again after waking: {cause}");
+        last_error::record(&cause);
+        self.wake_problem = Some((notice, cause));
     }
 
     /// Lets the state machine act on what is true now.

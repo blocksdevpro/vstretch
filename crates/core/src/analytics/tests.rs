@@ -134,9 +134,10 @@ fn an_event_says_only_what_it_should() {
     assert_eq!(properties["trigger_name"], "hotkey");
     assert_eq!(properties["stretch_size"], "1920x1440");
     assert_eq!(properties["gpu_brand"], "NVIDIA");
+    // The whole value: a short name can be a part of any other word.
     for name in ["USERNAME", "COMPUTERNAME"] {
         if let Ok(name) = std::env::var(name) {
-            assert!(!event.to_string().contains(&name));
+            assert!(!properties.values().any(|value| *value == *name));
         }
     }
 }
@@ -173,11 +174,76 @@ fn off_means_nothing_is_kept_or_sent() {
     // Turned off in the file while vstretch wasn't running.
     pc.start(false, true);
     assert_eq!(pc.files(), 0);
-    // A build without a key.
-    let (mut analytics, news) = Analytics::open(None, pc.folder.path(), true, false, pc.now);
-    analytics.allow(true, pc.now);
-    assert_eq!((news, analytics.next_due()), (Vec::new(), None));
+    // Also a file that can't be read any more, and the last crash.
+    for file in [FILE, "crash.json"] {
+        fs::write(pc.folder.path().join(file), "{").unwrap();
+    }
+    pc.start(false, true);
     assert_eq!(pc.files(), 0);
+}
+
+#[test]
+fn a_build_without_a_key_touches_nothing() {
+    let pc = Pc::new();
+    for file in [FILE, "crash.json"] {
+        fs::write(pc.folder.path().join(file), "{}").unwrap();
+    }
+    for may_share in [true, false] {
+        let (mut analytics, news) =
+            Analytics::open(None, pc.folder.path(), may_share, false, pc.now);
+        analytics.allow(true, pc.now);
+        analytics.collect(&Event::WindowOpened, MONITOR, pc.now);
+        assert_eq!(analytics.save_and_send(pc.now), None);
+        assert_eq!((news, analytics.next_due()), (Vec::new(), None));
+        assert_eq!(pc.files(), 2);
+    }
+}
+
+#[test]
+fn a_file_that_could_not_be_written_is_tried_again_by_itself() {
+    let mut pc = Pc::new();
+    let (mut analytics, _) = pc.start(true, false);
+    assert!(analytics.is_new_day(pc.now), "or that would be due first");
+    let file = pc.folder.path().join(FILE);
+    fs::create_dir(&file).unwrap();
+    analytics.collect(&Event::WindowOpened, MONITOR, pc.now);
+    analytics.save_and_send(pc.now);
+    let first = analytics.next_due().unwrap();
+    assert!(first >= pc.now + FIRST_RETRY);
+    analytics.save_and_send(first);
+    let second = analytics.next_due().unwrap();
+    assert!(second >= first + 2 * FIRST_RETRY, "less and less often");
+    fs::remove_dir(&file).unwrap();
+    // Nothing new happened, and it is written all the same.
+    pc.now = second;
+    analytics.save_and_send(pc.now);
+    assert_eq!(pc.stored().unwrap().waiting.len(), 1);
+    assert_eq!(analytics.save_at, None);
+
+    // Quitting doesn't wait for the next try.
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    analytics.collect(&Event::WindowOpened, MONITOR, pc.now);
+    analytics.save(pc.now);
+    fs::remove_dir(&file).unwrap();
+    analytics.save(pc.now);
+    assert_eq!(pc.stored().unwrap().waiting.len(), 2);
+}
+
+#[test]
+fn a_batch_that_was_pushed_out_is_not_sent_empty() {
+    let mut pc = Pc::new();
+    let (mut analytics, _) = pc.start(true, true);
+    analytics.collect(&Event::Installed, MONITOR, pc.now);
+    let first = pc.request(&mut analytics);
+    analytics.answered(Err(anyhow::anyhow!("offline")), pc.now);
+    for _ in 0..KEPT {
+        analytics.collect(&Event::WindowOpened, MONITOR, pc.now);
+    }
+    let second = pc.request(&mut analytics);
+    assert_eq!(names(&second), ["settings:window_open"; BATCH]);
+    assert_eq!(second.attempt, 1);
+    assert_ne!(second.id, first.id);
 }
 
 #[test]

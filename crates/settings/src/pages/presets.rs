@@ -82,6 +82,7 @@ impl SettingsView {
     /// Puts the size on screen for a moment. The engine then asks to keep it.
     pub(crate) fn add_size(&mut self, size: Size, cx: &mut Context<Self>) {
         if self.snapshot(cx).switching.is_none() {
+            self.asked_add = true;
             self.engine(cx).send(Command::AddSize(size));
         }
     }

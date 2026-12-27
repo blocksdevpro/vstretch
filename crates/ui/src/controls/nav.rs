@@ -64,7 +64,10 @@ impl NavList {
 impl RenderOnce for NavList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let presses: Vec<Press> = (0..self.items.len())
-            .map(|index| Press::new(&ElementId::from(("nav", index)), false, window, cx))
+            .map(|index| {
+                let id = ElementId::from((self.id.clone(), index.to_string()));
+                Press::new(&id, false, window, cx)
+            })
             .collect();
         let handles: Vec<FocusHandle> = presses.iter().map(|press| press.focus.clone()).collect();
         let on_change: Option<OnChoose> = self.on_change.map(Rc::from);

@@ -66,10 +66,11 @@ impl SettingsView {
         if !is_default && !listening {
             let mut reset = LinkButton::new("reset-keys", "Reset");
             if on {
-                reset = reset.on_click({
-                    let reset = self.sends(|()| Command::Hotkey(DEFAULT_HOTKEY.into()), cx);
-                    move |_, window, cx| reset((), window, cx)
-                });
+                reset = reset.on_click(cx.listener(|view, _, _, cx| {
+                    view.recorder = Recorder::Idle;
+                    view.engine(cx).send(Command::Hotkey(DEFAULT_HOTKEY.into()));
+                    cx.notify();
+                }));
             }
             row = row.child(reset);
         }

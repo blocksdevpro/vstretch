@@ -99,7 +99,7 @@ impl RenderOnce for Page {
 }
 
 /// Page Up, Page Down, Home and End scroll while the focus is on the page.
-fn answer_scroll_keys(area: Stateful<Div>, scroll: &ScrollHandle) -> Stateful<Div> {
+pub(super) fn answer_scroll_keys(area: Stateful<Div>, scroll: &ScrollHandle) -> Stateful<Div> {
     /// What stays in view of the last page after turning to the next.
     const OVERLAP: Pixels = px(40.);
 

@@ -153,7 +153,7 @@ fn enumerate_devmodes(flags: ENUM_DISPLAY_SETTINGS_FLAGS) -> Vec<DEVMODEW> {
 /// Everything Windows lists for one display.
 pub(super) struct Listed {
     /// The display this is for. `None` if Windows doesn't name its monitor.
-    display: Option<String>,
+    pub(super) display: Option<String>,
     pub(super) normal: Vec<DEVMODEW>,
     /// Also the modes that only `EDS_RAWMODE` reveals.
     pub(super) raw: Vec<DEVMODEW>,
@@ -165,7 +165,7 @@ static LISTED: Mutex<Option<Arc<Listed>>> = Mutex::new(None);
 
 /// The monitors behind the primary display and which way it is turned. A list of
 /// modes is good for as long as this stays the same.
-fn display_identity() -> Option<String> {
+pub fn display_identity() -> Option<String> {
     let monitors = monitor_ids(&primary_display_name().ok()?);
     let orientation = devmode_orientation(&current_devmode().ok()?);
     (!monitors.is_empty()).then(|| format!("{monitors:?} {orientation:?}"))
@@ -180,6 +180,11 @@ pub(super) fn list_modes() -> Arc<Listed> {
     });
     *LISTED.lock().unwrap_or_else(PoisonError::into_inner) = Some(listed.clone());
     listed
+}
+
+/// Forgets the last list, for when the driver has just learned a new size.
+pub fn refresh_modes() {
+    list_modes();
 }
 
 /// The last list, or a new one if another monitor is the primary one by now.

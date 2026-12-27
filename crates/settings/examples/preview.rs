@@ -48,6 +48,7 @@ States:
   added       the same with that size added
   by-hand     a native size set by hand
   update      version 2.1.0 is ready
+  licenses    the license texts
   empty       Windows lists no sizes
   unknown     Windows doesn't know what native is
   amd         the same monitor on an AMD card
@@ -72,6 +73,7 @@ enum State {
     Added,
     ByHand,
     Update,
+    Licenses,
     Empty,
     Unknown,
     Amd,
@@ -96,6 +98,7 @@ impl State {
             "added" => Self::Added,
             "by-hand" => Self::ByHand,
             "update" => Self::Update,
+            "licenses" => Self::Licenses,
             "empty" => Self::Empty,
             "unknown" => Self::Unknown,
             "amd" => Self::Amd,
@@ -111,7 +114,7 @@ impl State {
             Self::Recording | Self::Taken => PageName::Hotkeys,
             Self::Game => PageName::Games,
             Self::ByHand => PageName::Display,
-            Self::Update => PageName::General,
+            Self::Update | Self::Licenses => PageName::General,
             _ => PageName::Presets,
         }
     }
@@ -176,7 +179,7 @@ impl State {
             }
             Self::Amd => now.vendor = GpuVendor::Amd,
             Self::Laptop => now.config.stretch = Profile::new(1280, 960),
-            Self::Native | Self::Empty | Self::Ultrawide => {}
+            Self::Native | Self::Licenses | Self::Empty | Self::Ultrawide => {}
         }
         now
     }
@@ -289,6 +292,7 @@ fn open(arguments: Arguments, cx: &mut App) -> anyhow::Result<()> {
             match state {
                 State::Recording => view.record_hotkey(window, cx),
                 State::Custom => view.open_custom_dialog(window, cx),
+                State::Licenses => view.open_licenses_dialog(window, cx),
                 State::Expanded => view.show_missing_sizes(true, cx),
                 _ => {}
             }

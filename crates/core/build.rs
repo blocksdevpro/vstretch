@@ -6,6 +6,9 @@
 use std::env;
 
 const KEY: &str = "VSTRETCH_POSTHOG_KEY";
+/// What the code reads. Another name, so a key that was never checked here, or an
+/// empty one, can't get in through the environment.
+const VALIDATED: &str = "VSTRETCH_VALIDATED_POSTHOG_KEY";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -24,5 +27,5 @@ fn main() {
         .strip_prefix("phc_")
         .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric()));
     assert!(is_public, "{KEY} must be a PostHog project key (phc_…)");
-    println!("cargo:rustc-env={KEY}={key}");
+    println!("cargo:rustc-env={VALIDATED}={key}");
 }

@@ -15,12 +15,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, ensure};
+use anyhow::{Result, anyhow, ensure};
 
 use super::{Engine, Games, Keys, System};
 use crate::{
     config::{Config, Profile},
-    display::{GpuVendor, Mode, Screen, Size, Stretched},
+    display::{GpuVendor, Mode, Screen, Size, Stretched, driver::Kept},
     engine::{Command, Control, Notice, Snapshot, Target},
     game::{GAMES, Game},
     update::Release,
@@ -68,6 +68,7 @@ struct World {
     now: Instant,
     current: Option<Mode>,
     panel: Option<Mode>,
+    monitor: Option<String>,
     /// Sizes and rates the driver refuses.
     refused: Vec<Mode>,
     /// What a refused change leaves on screen, if not what was there.
@@ -82,6 +83,10 @@ struct World {
     /// Ending the trial leaves the screen as it is.
     trial_is_stuck: bool,
     adding_fails: bool,
+    /// The driver saves another rate than the monitor's.
+    saved_rate: u32,
+    /// Windows doesn't list what the driver saved.
+    is_unlisted: bool,
     /// How often everything about the display was read.
     looks: usize,
     saving_fails: bool,
@@ -123,10 +128,14 @@ impl System for Fake {
             modes: [NATIVE, WIDE, SMALL, FULL_HD]
                 .into_iter()
                 .flat_map(|mode| [180, 144, 60].map(|refresh| Mode { refresh, ..mode }))
-                .chain(world.added.iter().copied())
+                .chain(world.added.iter().copied().filter(|_| !world.is_unlisted))
                 .collect(),
             vendor: world.vendor,
         }
+    }
+
+    fn monitor(&mut self) -> Option<String> {
+        self.0.borrow().monitor.clone()
     }
 
     fn current(&mut self) -> Option<Mode> {
@@ -169,17 +178,31 @@ impl System for Fake {
         Ok(())
     }
 
-    fn end_trial(&mut self, keep: bool) -> Result<()> {
+    fn keep_size(&mut self) -> Result<Kept> {
         let mut world = self.0.borrow_mut();
-        world.did.push(Did::EndTrial(keep));
+        world.did.push(Did::EndTrial(true));
         world.now += SWITCH_TIME;
         let (mode, before) = world.trial.take().expect("nothing is on trial");
+        let restored = if world.trial_is_stuck {
+            Err(anyhow!("the screen didn't come back"))
+        } else {
+            world.current = before;
+            Ok(())
+        };
+        ensure!(!world.adding_fails, "the driver kept nothing");
+        let refresh = world.saved_rate;
+        let mode = Mode { refresh, ..mode };
+        world.added.push(mode);
+        Ok(Kept { mode, restored })
+    }
+
+    fn undo_size(&mut self) -> Result<()> {
+        let mut world = self.0.borrow_mut();
+        world.did.push(Did::EndTrial(false));
+        world.now += SWITCH_TIME;
+        let (_, before) = world.trial.take().expect("nothing is on trial");
         ensure!(!world.trial_is_stuck, "the second vstretch has stopped");
         world.current = before;
-        if keep {
-            ensure!(!world.adding_fails, "the driver kept nothing");
-            world.added.push(mode);
-        }
         Ok(())
     }
 
@@ -256,6 +279,7 @@ impl Pc {
             now: Instant::now(),
             current: Some(NATIVE),
             panel: Some(NATIVE),
+            monitor: Some("first".into()),
             refused: Vec::new(),
             leaves: None,
             bars: false,
@@ -264,6 +288,8 @@ impl Pc {
             trial: None,
             trial_is_stuck: false,
             adding_fails: false,
+            saved_rate: 180,
+            is_unlisted: false,
             looks: 0,
             saving_fails: false,
             taken: Vec::new(),

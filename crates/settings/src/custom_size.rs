@@ -26,7 +26,7 @@ impl Verdict {
         let monitor = Monitor::new(snapshot);
         let size = Size::new(width.unwrap_or(0), height.unwrap_or(0));
         let too_small = size.width < SMALLEST.width || size.height < SMALLEST.height;
-        let unsure = !monitor.is_known() || snapshot.can_add(size);
+        let unsure = !monitor.is_known() || !monitor.offers(size);
         if size.width == 0 || size.height == 0 || (unsure && too_small) {
             return Self::Not("Type a width and a height.".into());
         }
@@ -126,6 +126,7 @@ mod tests {
             say(&snapshot, 1300, 768),
             "Your monitor doesn’t offer this size. Close VALORANT to add it."
         );
+        assert_eq!(say(&snapshot, 13, 768), "Type a width and a height.");
         snapshot.running.clear();
         snapshot.refused = vec![Size::new(1300, 768)];
         assert_eq!(
@@ -137,6 +138,7 @@ mod tests {
             say(&snapshot, 1300, 768),
             "Your monitor doesn’t offer this size. Add it in your graphics settings first."
         );
+        assert_eq!(say(&snapshot, 13, 768), "Type a width and a height.");
         assert_eq!(
             Verdict::new(&snapshot, None, Some(768)).text(),
             "Type a width and a height."

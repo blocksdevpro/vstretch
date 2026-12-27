@@ -147,7 +147,8 @@ fn install_download(
     Ok(())
 }
 
-fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+/// The path as other programs know it, without `\\?\`.
+pub(crate) fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path.to_path_buf();
     };
@@ -238,7 +239,10 @@ fn shortcut_targets() -> Vec<PathBuf> {
     };
     let powershell =
         PathBuf::from(system_root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    // Otherwise PowerShell writes in the code page of old consoles, and a user
+    // name with other letters arrives broken.
     let script = r#"
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $shell = New-Object -ComObject WScript.Shell
 try {
     foreach ($f in @([Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs'))) {

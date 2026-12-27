@@ -376,6 +376,160 @@ fn a_new_size_is_added_only_after_a_yes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn trial_closes_open_dialog_and_keep_dialog_never_says_zero_seconds(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    window.view.update_in(window.cx, |view, win, cx| {
+        view.open_custom_dialog(win, cx);
+    });
+    assert!(
+        window
+            .view
+            .read_with(window.cx, |view, _| view.dialog.is_some())
+    );
+
+    let new = Size::new(1800, 1440);
+    let ends = window.cx.executor().now() + Duration::from_secs(15);
+    window.change(|now| now.trial = Some(Trial { size: new, ends }));
+    assert!(
+        window
+            .view
+            .read_with(window.cx, |view, _| view.dialog.is_none())
+    );
+    let dialog = window
+        .view
+        .read_with(window.cx, |view, _| view.keep.clone())
+        .expect("keep dialog");
+
+    // Can't open Custom while a trial is up.
+    window.view.update_in(window.cx, |view, win, cx| {
+        view.open_custom_dialog(win, cx);
+    });
+    assert!(
+        window
+            .view
+            .read_with(window.cx, |view, _| view.dialog.is_none())
+    );
+
+    // At the deadline it says "Going back…" rather than "0 seconds".
+    window.cx.executor().advance_clock(Duration::from_secs(15));
+    window.cx.run_until_parked();
+    dialog.update(window.cx, |dialog, cx| {
+        assert!(
+            dialog.text(cx).contains("Going back…"),
+            "{}",
+            dialog.text(cx)
+        );
+    });
+}
+
+#[gpui::test]
+fn closing_window_while_switching_cancels_any_starting_trial(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    window.change(|now| now.switching = Some(Target::Stretch));
+    let sent = window.sent.clone();
+    let Window {
+        view, model, cx, ..
+    } = window;
+    drop((view, model));
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert_eq!(*sent.lock().unwrap(), [Command::KeepSize(false)]);
+}
+
+#[gpui::test]
+fn licenses_dialog_opens_and_escape_dismisses_it(cx: &mut TestAppContext) {
+    let window = open(cx);
+    window.view.update_in(window.cx, |view, win, cx| {
+        view.open_licenses_dialog(win, cx);
+    });
+    window.cx.run_until_parked();
+    assert!(
+        window
+            .view
+            .read_with(window.cx, |view, _| view.dialog.is_some())
+    );
+    window.cx.simulate_keystrokes("escape");
+    window.cx.run_until_parked();
+    assert!(
+        window
+            .view
+            .read_with(window.cx, |view, _| view.dialog.is_none())
+    );
+}
+
+#[gpui::test]
+fn disabling_hotkey_while_recording_stops_recording(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    window.record();
+    window.change(|now| now.config.hotkey_enabled = false);
+    assert_eq!(window.sent(), ENDED);
+    assert!(
+        window
+            .view
+            .read_with(window.cx, |view, _| !view.recorder.is_listening())
+    );
+}
+
+#[gpui::test]
+fn closing_window_right_after_add_size_sends_keep_false(cx: &mut TestAppContext) {
+    let window = open(cx);
+    let new = Size::new(1800, 1440);
+    window
+        .view
+        .update(window.cx, |view, cx| view.add_size(new, cx));
+    assert_eq!(window.sent(), [Command::AddSize(new)]);
+    let sent = window.sent.clone();
+    let Window {
+        view, model, cx, ..
+    } = window;
+    drop((view, model));
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert_eq!(*sent.lock().unwrap(), [Command::KeepSize(false)]);
+}
+
+#[gpui::test]
+fn arrow_keys_skip_remove_action_while_tab_still_reaches_it(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    let new = Size::new(1800, 1440);
+    window.change(|now| {
+        let offered = now.modes.iter().copied().chain([Mode {
+            width: new.width,
+            height: new.height,
+            refresh: 180,
+        }]);
+        now.modes = offered.collect();
+        now.config.added = vec![Profile::new(new.width, new.height)];
+    });
+    let remove_box = window.cx.debug_bounds("row-action").expect("no Remove");
+    // Click the left half of the added preset row so it gets focus without clicking Remove.
+    let row_point = point(remove_box.left() - px(80.), remove_box.center().y);
+    window.cx.simulate_click(row_point, Modifiers::none());
+    window.cx.run_until_parked();
+    let _ = window.sent();
+
+    // Pressing Down must move to the next preset row, NOT Remove; Enter picks a preset, never removes.
+    window.cx.simulate_keystrokes("down enter");
+    // GPUI clicks when the key goes up.
+    window.release("enter");
+    window.cx.run_until_parked();
+    let sent = window.sent();
+    assert!(
+        matches!(sent[..], [Command::Preset(size)] if size != new),
+        "Down did not reach the next size: {sent:?}"
+    );
+
+    // Move back up to the added row; Up must also skip Remove.
+    window.cx.simulate_keystrokes("up");
+    window.cx.run_until_parked();
+    // Tab from the added row must still reach Remove.
+    window.cx.simulate_keystrokes("tab enter");
+    window.release("enter");
+    window.cx.run_until_parked();
+    assert_eq!(window.sent(), [Command::RemoveSize(new)]);
+}
+
+#[gpui::test]
 fn removing_a_size_does_not_pick_it(cx: &mut TestAppContext) {
     let mut window = open(cx);
     let new = Size::new(1800, 1440);

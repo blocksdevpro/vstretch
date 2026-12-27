@@ -49,13 +49,33 @@ impl Record {
 struct Journal(PathBuf);
 
 impl Journal {
+    /// Fails once for a record that makes no sense, and moves it out of the way.
+    /// Otherwise nothing could change the display ever again.
     fn load(&self) -> Result<Option<Record>> {
-        let text = match fs::read_to_string(&self.0) {
-            Ok(text) => text,
+        let bytes = match fs::read(&self.0) {
+            Ok(bytes) => bytes,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error).context("read display recovery record"),
         };
-        let record: Record = toml::from_str(&text).context("parse display recovery record")?;
+        match Self::parse(&bytes) {
+            Ok(record) => Ok(Some(record)),
+            Err(error) => {
+                self.quarantine()?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Keeps a broken record for a bug report, next to where it was.
+    fn quarantine(&self) -> Result<()> {
+        let mut aside = self.0.clone().into_os_string();
+        aside.push(".corrupt");
+        fs::rename(&self.0, aside).context("move the broken display recovery record away")
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Record> {
+        let text = std::str::from_utf8(bytes).context("parse display recovery record")?;
+        let record: Record = toml::from_str(text).context("parse display recovery record")?;
         ensure!(
             record.version == 1,
             "unsupported display recovery record version"
@@ -82,7 +102,7 @@ impl Journal {
             record.owner.pid > 0 && record.owner.created > 0,
             "invalid owner in display recovery record"
         );
-        Ok(Some(record))
+        Ok(record)
     }
 
     fn save(&self, record: &Record) -> Result<()> {
@@ -181,7 +201,8 @@ impl Session {
             self.journal.clear()?;
             return Ok(None);
         }
-        if !current.matches_settings(record.desktop.mode, record.desktop.scaling) {
+        let desktop = &record.desktop;
+        if !current.matches_settings(desktop.mode, desktop.scaling, desktop.ccd_scaling) {
             backend
                 .apply(
                     record.desktop.mode,
@@ -219,7 +240,7 @@ impl Session {
         let ccd_scaling = if restoring { desktop.ccd_scaling } else { None };
         // Reapplying an active mode can still notify/reinitialize desktop apps.
         // Keep any existing restore target, but don't journal a new no-op session.
-        if current.matches_settings(mode, scaling) {
+        if current.matches_settings(mode, scaling, ccd_scaling) {
             if restoring {
                 self.journal.clear()?;
             }
@@ -287,7 +308,7 @@ impl Session {
         // the user's restore target; don't guess that target during ordinary startup.
         let repair_default = saved.matches_profile(stretch) && !mode.matches_profile(stretch);
         // Persisting a repaired legacy default is intentional even if already active.
-        if repair_default || !current.matches_settings(mode, scaling) {
+        if repair_default || !current.matches_settings(mode, scaling, ccd_scaling) {
             backend.apply(mode, scaling, ccd_scaling, repair_default)?;
         }
         let actual = backend.snapshot()?;
@@ -715,6 +736,7 @@ mod tests {
         display.fail = true;
         assert!(session.recover(&mut display, |_| Ok(false)).is_err());
         assert!(session.journal.load()?.is_some());
+        assert!(!session.journal.0.with_extension("toml.corrupt").exists());
         display.fail = false;
         assert_eq!(session.recover(&mut display, |_| Ok(false))?, Some(DESKTOP));
         Ok(())
@@ -895,7 +917,12 @@ mod tests {
             );
             assert!(!queried.get());
             assert_eq!(display.calls, 0);
+            // It is out of the way, so the next change works again.
+            let aside = session.journal.0.with_extension("toml.corrupt");
+            assert_eq!(fs::read_to_string(aside)?, text);
+            assert_eq!(session.recover(&mut display, |_| Ok(false))?, None);
         }
+        session.change(&mut display, STRETCH, Some(1))?;
         Ok(())
     }
 
@@ -924,6 +951,14 @@ mod tests {
                 created: 888,
             },
         );
+        assert_eq!(next.recover(&mut display, |_| Ok(false))?, Some(DESKTOP));
+        assert_eq!(display.current.ccd_scaling, Some(1));
+
+        // A crash in the middle can leave the scaling behind on the old size.
+        display.fail = true;
+        assert!(next.change(&mut display, STRETCH, Some(1)).is_err());
+        display.fail = false;
+        display.current.ccd_scaling = Some(3);
         assert_eq!(next.recover(&mut display, |_| Ok(false))?, Some(DESKTOP));
         assert_eq!(display.current.ccd_scaling, Some(1));
         Ok(())

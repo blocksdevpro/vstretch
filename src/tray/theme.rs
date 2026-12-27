@@ -168,7 +168,8 @@ unsafe extern "system" fn theme_proc(
         message,
         WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DISPLAYCHANGE | WM_DPICHANGED
     );
-    if (may_differ || message == taskbar_created())
+    let created = taskbar_created();
+    if (may_differ || (created != 0 && message == created))
         && let Some(changed) = CHANGED.get()
     {
         changed();

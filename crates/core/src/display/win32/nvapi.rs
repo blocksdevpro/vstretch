@@ -85,6 +85,7 @@ impl Timing {
         let mut timing: Self = unsafe { mem::zeroed() };
         (timing.width, timing.height, timing.extra.rate) = (width, height, rate);
         timing.extra.exact_rate = u32::from(rate) * 1000;
+        timing.pixel_clock = 1;
         timing
     }
 }
@@ -254,18 +255,21 @@ impl Nvapi {
     pub fn added_sizes(&self, display: u32) -> Result<Vec<CustomSize>> {
         let get = function!(self, ENUM_CUSTOM_DISPLAY, fn(u32, u32, *mut CustomSize));
         let mut sizes = Vec::new();
-        loop {
+        // Nobody adds this many. A driver that never says it is done would go on
+        // forever.
+        for index in 0..1024 {
             // SAFETY: every field is a number, so zeros are valid.
             let mut size: CustomSize = unsafe { mem::zeroed() };
             size.version = version::<CustomSize>(1);
             // SAFETY: the structure has the layout and version from the header.
-            let status = unsafe { get(display, sizes.len() as u32, &mut size) };
+            let status = unsafe { get(display, index, &mut size) };
             if status == END_ENUMERATION {
-                return Ok(sizes);
+                break;
             }
             self.check(status, "list the added sizes")?;
             sizes.push(size);
         }
+        Ok(sizes)
     }
 
     /// **Changes the screen** to this size, without saving it.

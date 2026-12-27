@@ -46,7 +46,7 @@ fn main() -> Result<()> {
     }
     match argument.as_str() {
         CRASH => {
-            let _trial = Trial::start(SIZE)?;
+            let _trial = Trial::start(&env::current_exe()?, SIZE)?;
             look("trying")?;
             thread::sleep(LOOK);
             process::abort();
@@ -59,6 +59,7 @@ fn main() -> Result<()> {
 /// Puts everything back, also when a step in between fails.
 struct PutBack {
     native: Mode,
+    added: Mode,
 }
 
 impl Drop for PutBack {
@@ -67,19 +68,13 @@ impl Drop for PutBack {
             println!("back      {:?}", display::change_mode(self.native));
         }
         if is_offered() {
-            println!("remove    {:?}", driver::remove(self.added()));
+            println!("remove    {:?}", remove(self.added));
         }
     }
 }
 
-impl PutBack {
-    fn added(&self) -> Mode {
-        Mode {
-            width: SIZE.width,
-            height: SIZE.height,
-            refresh: self.native.refresh,
-        }
-    }
+fn remove(added: Mode) -> Result<()> {
+    driver::remove(&env::current_exe()?, added)
 }
 
 fn change_screen() -> Result<()> {
@@ -96,7 +91,14 @@ fn change_screen() -> Result<()> {
         !signal.is_empty(),
         "Windows doesn't say what the monitor gets"
     );
-    let put_back = PutBack { native };
+    let mut put_back = PutBack {
+        native,
+        added: Mode {
+            width: SIZE.width,
+            height: SIZE.height,
+            refresh: native.refresh,
+        },
+    };
 
     println!("\n1. crash during a trial");
     let crashed = Command::new(env::current_exe()?).arg(CRASH).status()?;
@@ -107,12 +109,14 @@ fn change_screen() -> Result<()> {
     ensure!(current_mode()? == native, "the screen did not come back");
 
     println!("\n2. keep it, use it, remove it");
-    let trial = Trial::start(SIZE)?;
+    let trial = Trial::start(&env::current_exe()?, SIZE)?;
     look("trying")?;
     ensure!(current_mode()?.size() == SIZE, "another size is on screen");
     ensure!(cable() == signal, "trying it changed the monitor's signal");
     thread::sleep(LOOK);
-    trial.keep()?;
+    let kept = trial.keep()?;
+    put_back.added = kept.mode;
+    kept.restored?;
     look("kept")?;
     ensure!(current_mode()? == native, "keeping it did not go back");
     ensure!(is_offered(), "Windows doesn't list the size");
@@ -127,7 +131,7 @@ fn change_screen() -> Result<()> {
     display::restore_native(native, &profile)?;
     look("native")?;
     thread::sleep(SETTLE);
-    driver::remove(put_back.added()).context("remove the size")?;
+    remove(put_back.added).context("remove the size")?;
     look("removed")?;
     ensure!(!is_offered(), "the size is still there");
     ensure!(current_mode()? == native, "the screen is not back");

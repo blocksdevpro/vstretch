@@ -65,6 +65,17 @@ impl SettingsView {
                                     .min_width(px(COPY_WIDTH))
                                     .on_click(cx.listener(|view, _, _, cx| view.copy_details(cx))),
                             ),
+                    )
+                    .child(
+                        Row::new("Licenses")
+                            .detail("vstretch, GPUI, Inter, Lucide and other software.")
+                            .child(
+                                Button::new("licenses", "View licenses").on_click(cx.listener(
+                                    |view, _, window, cx| {
+                                        view.open_licenses_dialog(window, cx);
+                                    },
+                                )),
+                            ),
                     ),
             )
     }
@@ -142,11 +153,16 @@ impl UpdateText {
             Update::Ready(version) => (
                 format!("Version {version} is ready."),
                 install,
-                Some(Command::InstallUpdate),
+                Some(Command::InstallUpdate { show_window: true }),
             ),
             Update::Installing(version) => {
                 (format!("Installing version {version}…"), install, None)
             }
+            Update::Finishing(version) => (
+                format!("Finishing version {version} before quitting…"),
+                install,
+                None,
+            ),
             Update::CheckFailed => (
                 "Couldn’t check for updates.".into(),
                 retry,
@@ -155,7 +171,7 @@ impl UpdateText {
             Update::InstallFailed(version) => (
                 format!("Couldn’t install version {version}."),
                 retry,
-                Some(Command::InstallUpdate),
+                Some(Command::InstallUpdate { show_window: true }),
             ),
         };
         Self {
@@ -185,11 +201,17 @@ mod tests {
                 Update::Ready(version()),
                 "Version 2.1.0 is ready.",
                 "Install and restart",
-                Some(Command::InstallUpdate),
+                Some(Command::InstallUpdate { show_window: true }),
             ),
             (
                 Update::Installing(version()),
                 "Installing version 2.1.0…",
+                "Install and restart",
+                None,
+            ),
+            (
+                Update::Finishing(version()),
+                "Finishing version 2.1.0 before quitting…",
                 "Install and restart",
                 None,
             ),
@@ -203,7 +225,7 @@ mod tests {
                 Update::InstallFailed(version()),
                 "Couldn’t install version 2.1.0.",
                 "Try again",
-                Some(Command::InstallUpdate),
+                Some(Command::InstallUpdate { show_window: true }),
             ),
         ] {
             let expected = UpdateText {

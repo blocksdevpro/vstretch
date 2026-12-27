@@ -6,10 +6,11 @@ use std::{ffi::c_void, ptr, time::Duration};
 use anyhow::{Context, Result, ensure};
 use windows::{
     Win32::Networking::WinHttp::{
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER,
-        WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen,
-        WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-        WinHttpSendRequest, WinHttpSetTimeouts,
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
+        WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+        WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
+        WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
+        WinHttpSetTimeouts,
     },
     core::{Error, HSTRING, PCWSTR},
 };
@@ -53,7 +54,8 @@ pub fn get(url: &str, accept: &str, limit: u64, patience: Duration) -> Result<Ve
 }
 
 /// Sends `body` and returns the status with the answer, up to `limit` bytes.
-/// `headers` are separated by line breaks (CR LF).
+/// `headers` are separated by line breaks (CR LF). A redirect is an answer like
+/// any other: following it would send the body on to someone else.
 pub fn post(
     url: &str,
     headers: &str,
@@ -77,7 +79,6 @@ impl Answer {
     fn to(method: &str, url: &str, headers: &str, body: &[u8], patience: Duration) -> Result<Self> {
         let (host, path) = host_and_path(url)?;
         let length = u32::try_from(body.len()).context("too much to send")?;
-        let millis = |time: Duration| i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
         let (connect, patience) = (millis(CONNECT), millis(patience));
 
         // SAFETY: every string is nul-terminated and outlives its call.
@@ -112,11 +113,25 @@ impl Answer {
         })
         .with_context(|| format!("prepare a request to {host}"))?;
 
+        if method == "POST" {
+            let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes();
+            // SAFETY: request is live, and this option takes one u32.
+            unsafe {
+                WinHttpSetOption(
+                    Some(request.0.cast_const()),
+                    WINHTTP_OPTION_REDIRECT_POLICY,
+                    Some(&never),
+                )
+            }
+            .context("turn off redirects")?;
+        }
+
         let headers: Vec<u16> = headers.encode_utf16().collect();
+        let headers = (!headers.is_empty()).then_some(headers.as_slice());
         let content = (length > 0).then(|| body.as_ptr().cast());
         // SAFETY: request is live, WinHTTP copies the headers during the call,
         // and the body has `length` bytes and outlives the whole request.
-        unsafe { WinHttpSendRequest(request.0, Some(&headers), content, length, length, 0) }
+        unsafe { WinHttpSendRequest(request.0, headers, content, length, length, 0) }
             .with_context(|| format!("could not reach {host}"))?;
         // SAFETY: the request was sent.
         unsafe { WinHttpReceiveResponse(request.0, ptr::null_mut()) }
@@ -162,10 +177,22 @@ impl Answer {
             if length == 0 {
                 return Ok(body);
             }
-            body.extend_from_slice(&piece[..length as usize]);
-            ensure!(body.len() as u64 <= limit, "more than {limit} bytes");
+            add(&mut body, &piece[..length as usize], limit)?;
         }
     }
+}
+
+/// Never holds more than `limit` bytes.
+fn add(body: &mut Vec<u8>, piece: &[u8], limit: u64) -> Result<()> {
+    let length = (body.len() as u64).saturating_add(piece.len() as u64);
+    ensure!(length <= limit, "more than {limit} bytes");
+    body.extend_from_slice(piece);
+    Ok(())
+}
+
+/// At least one, because WinHTTP takes 0 for no limit at all.
+fn millis(time: Duration) -> i32 {
+    i32::try_from(time.as_millis()).unwrap_or(i32::MAX).max(1)
 }
 
 fn host_and_path(url: &str) -> Result<(&str, &str)> {
@@ -188,5 +215,23 @@ mod tests {
         );
         assert!(host_and_path("http://api.github.com/repos").is_err());
         assert!(host_and_path("https://api.github.com").is_err());
+    }
+
+    #[test]
+    fn a_body_over_the_limit_is_refused_before_it_is_kept() {
+        let mut body = Vec::new();
+        add(&mut body, b"1234", 6).unwrap();
+        assert!(add(&mut body, b"567", 6).is_err());
+        assert_eq!(body, b"1234");
+        add(&mut body, b"56", 6).unwrap();
+        assert_eq!(body, b"123456");
+    }
+
+    #[test]
+    fn no_wait_is_endless() {
+        assert_eq!(millis(Duration::ZERO), 1);
+        assert_eq!(millis(Duration::from_micros(10)), 1);
+        assert_eq!(millis(CONNECT), 5000);
+        assert_eq!(millis(Duration::MAX), i32::MAX);
     }
 }

@@ -6,13 +6,18 @@ use super::{HotkeyProblem, Snapshot};
 use crate::{analytics::KEY, config::Profile, display, last_error, platform::WindowsVersion};
 
 pub(super) fn write(snapshot: &Snapshot) -> String {
+    compose(snapshot, last_error::get(), &Private::read())
+}
+
+/// `last_error` is what went wrong, and how many minutes ago.
+fn compose(snapshot: &Snapshot, last_error: Option<(String, u64)>, private: &Private) -> String {
     let config = &snapshot.config;
     // Starts with a line that names the version.
     let mut text = display::diagnose(&config.stretch, config.native.as_ref());
     let WindowsVersion { build, release } = WindowsVersion::read();
     let _ = writeln!(text, "\nWindows build    : {build} ({release})");
     let _ = writeln!(text, "Settings         : {}", settings(snapshot));
-    match last_error::get() {
+    match last_error {
         Some((error, minutes)) => {
             let _ = writeln!(text, "Last error       : {minutes} min ago\n{error}");
         }
@@ -20,7 +25,7 @@ pub(super) fn write(snapshot: &Snapshot) -> String {
             let _ = writeln!(text, "Last error       : none");
         }
     }
-    Private::read().hide(&text)
+    private.hide(&text)
 }
 
 fn settings(snapshot: &Snapshot) -> String {
@@ -61,6 +66,9 @@ fn settings(snapshot: &Snapshot) -> String {
 
 /// Text that says whose PC this is.
 struct Private {
+    /// Folders below the home folder, with the variables that name them. They can
+    /// be somewhere else, and `TEMP` can spell the home folder in another way.
+    folders: Vec<(String, &'static str)>,
     home: String,
     user: String,
 }
@@ -68,28 +76,47 @@ struct Private {
 impl Private {
     fn read() -> Self {
         let variable = |name| std::env::var(name).unwrap_or_default();
+        // The deepest first: the others contain them.
+        let folders = ["TEMP", "TMP", "LOCALAPPDATA", "APPDATA"];
         Self {
+            folders: folders.map(|name| (variable(name), name)).into(),
             home: variable("USERPROFILE"),
             user: variable("USERNAME"),
         }
     }
 
     fn hide(&self, text: &str) -> String {
-        // The folder can still have the name of an account that was renamed.
-        let folder = self.home.rsplit(['\\', '/']).next().unwrap_or_default();
         let mut text = text.to_owned();
-        for home in [
-            self.home.clone(),
-            self.home.replace('\\', "/"),
-            self.home.replace('\\', "\\\\"),
-        ] {
-            text = replace(&text, &home, "%USERPROFILE%", false);
+        let home = (self.home.as_str(), "USERPROFILE");
+        let folders = self
+            .folders
+            .iter()
+            .map(|(path, name)| (path.as_str(), *name));
+        for (path, name) in folders.chain([home]) {
+            let path = without_end(path);
+            for path in [
+                path.to_owned(),
+                path.replace('\\', "/"),
+                path.replace('\\', "\\\\"),
+            ] {
+                text = replace(&text, &path, &format!("%{name}%"), false);
+            }
         }
+        // The folder can still have the name of an account that was renamed.
+        let home = without_end(&self.home);
+        let folder = home.rsplit(['\\', '/']).next().unwrap_or_default();
         for name in [folder, &self.user] {
             text = replace(&text, name, "<user>", true);
         }
         text
     }
+}
+
+/// The folder without separators at its end. Empty for a whole drive: that says
+/// nothing about anyone, and is in every path.
+fn without_end(folder: &str) -> &str {
+    let folder = folder.trim().trim_end_matches(['\\', '/']);
+    if folder.ends_with(':') { "" } else { folder }
 }
 
 /// Replaces every `from`, whatever its case. With `whole_words`, only where no
@@ -130,7 +157,8 @@ mod tests {
     #[test]
     fn hides_the_name_and_home_folder_in_every_spelling() {
         let private = Private {
-            home: r"C:\Users\Zoë B".into(),
+            folders: Vec::new(),
+            home: r"C:\Users\Zoë B\".into(),
             user: "zoeb".into(),
         };
         let text = r"failed to replace c:\users\ZOË B\AppData\x.toml, C:/Users/Zoë B/y,
@@ -146,19 +174,43 @@ mod tests {
     #[test]
     fn an_unknown_user_changes_nothing() {
         let private = Private {
+            folders: vec![(String::new(), "TEMP"), (r"D:\".into(), "TMP")],
             home: String::new(),
             user: String::new(),
         };
-        assert_eq!(private.hide("Panel 2560x1440"), "Panel 2560x1440");
+        let text = r"Panel 2560x1440 D:\x";
+        assert_eq!(private.hide(text), text);
+    }
+
+    #[test]
+    fn folders_that_are_somewhere_else_are_hidden_too() {
+        let private = Private {
+            folders: vec![
+                (r"C:\Users\ZOB~1\AppData\Local\Temp".into(), "TEMP"),
+                (r"C:\Users\Zoë B\AppData\Local".into(), "LOCALAPPDATA"),
+                (r"\\server\zoe-profile\".into(), "APPDATA"),
+            ],
+            home: r"C:\Users\Zoë B".into(),
+            user: String::new(),
+        };
+        let text = r"C:\Users\ZOB~1\AppData\Local\Temp\a, C:\Users\Zoë B\AppData\Local\b,
+            \\server\zoe-profile\c, C:\Users\Zoë B\d";
+        assert_eq!(
+            private.hide(text),
+            r"%TEMP%\a, %LOCALAPPDATA%\b,
+            %APPDATA%\c, %USERPROFILE%\d"
+        );
     }
 
     #[test]
     fn a_real_report_has_every_part_and_no_name() {
-        let error = format!(
-            "failed to save {}\\config.toml",
-            std::env::var("USERPROFILE").unwrap_or_default()
-        );
-        last_error::record(&error);
+        // Not the last error of the whole process: other tests record some too.
+        let error = r"failed to save C:\Users\Zoë B\config.toml for zoeb".to_owned();
+        let private = Private {
+            folders: Vec::new(),
+            home: r"C:\Users\Zoë B".into(),
+            user: "zoeb".into(),
+        };
         let snapshot = Snapshot {
             config: Config::default(),
             current: None,
@@ -179,14 +231,11 @@ mod tests {
             shares_usage: None,
             update: Update::Unknown,
         };
-        let report = write(&snapshot).to_lowercase();
+        let report = compose(&snapshot, Some((error, 3)), &private).to_lowercase();
         for part in [crate::VERSION, "windows build", "settings", "last error"] {
             assert!(report.contains(part), "no {part}: {report}");
         }
-        let private = Private::read();
-        assert!(!report.contains(&private.home.to_lowercase()));
-        let user = private.user.to_lowercase();
-        let words = report.split(|c: char| !c.is_alphanumeric());
-        assert!(!words.into_iter().any(|word| word == user));
+        assert!(report.contains("3 min ago"));
+        assert!(report.contains(r"failed to save %userprofile%\config.toml for <user>"));
     }
 }

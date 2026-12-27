@@ -1,6 +1,7 @@
 //! Carries out what the rules decide, on the real display.
 
 use std::{
+    path::PathBuf,
     rc::Rc,
     sync::{Arc, mpsc::Sender},
     thread,
@@ -15,7 +16,7 @@ use crate::{
     config::{Config, Profile},
     display::{
         self, Mode, Screen, Size, Stretched,
-        driver::{self, Trial},
+        driver::{self, Kept, Trial},
     },
     engine::{
         Event, Snapshot,
@@ -31,6 +32,8 @@ pub(super) struct Windows {
     pub(super) hotkey: Hotkey,
     pub(super) on_event: Rc<dyn Fn(Event)>,
     pub(super) background: Background,
+    /// Where vstretch was started from. An update moves the running one away.
+    pub(super) executable: PathBuf,
     /// The second vstretch that shows a new size.
     pub(super) trial: Option<Trial>,
 }
@@ -74,6 +77,10 @@ impl System for Windows {
         Screen::read()
     }
 
+    fn monitor(&mut self) -> Option<String> {
+        display::display_identity()
+    }
+
     fn current(&mut self) -> Option<Mode> {
         display::current_mode().ok()
     }
@@ -95,17 +102,20 @@ impl System for Windows {
     }
 
     fn try_size(&mut self, size: Size) -> Result<()> {
-        self.trial = Some(Trial::start(size)?);
+        self.trial = Some(Trial::start(&self.executable, size)?);
         Ok(())
     }
 
-    fn end_trial(&mut self, keep: bool) -> Result<()> {
-        let trial = self.trial.take().context("nothing is on trial")?;
-        if keep { trial.keep() } else { trial.undo() }
+    fn keep_size(&mut self) -> Result<Kept> {
+        self.trial.take().context("nothing is on trial")?.keep()
+    }
+
+    fn undo_size(&mut self) -> Result<()> {
+        self.trial.take().context("nothing is on trial")?.undo()
     }
 
     fn remove_size(&mut self, mode: Mode) -> Result<()> {
-        driver::remove(mode)
+        driver::remove(&self.executable, mode)
     }
 
     fn save(&mut self, config: &Config) -> Result<()> {

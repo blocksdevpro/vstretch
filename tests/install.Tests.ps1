@@ -7,21 +7,26 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $fixture = Join-Path $repo ('target\install-tests-' + [Guid]::NewGuid().ToString('N'))
 $registryPath = 'Software\vstretch-installer-test-' + [Guid]::NewGuid().ToString('N')
+$envRegistryPath = $registryPath + '\Env'
 $null = New-Item -ItemType Directory -Path $fixture -Force
 $global:VstretchInstallerFixture = @{}
 $global:VstretchInstallerFixture.Programs = Join-Path $fixture 'Start Menu'
 $global:VstretchInstallerFixture.Desktop = Join-Path $fixture 'Desktop'
 $global:VstretchInstallerFixture.RegistryPath = $registryPath
+$global:VstretchInstallerFixture.EnvRegistryPath = $envRegistryPath
 $installDir = Join-Path $fixture 'Installed App'
 $destination = Join-Path $installDir 'vstretch.exe'
 $global:VstretchInstallerFixture.Download = [byte[]](0x4D, 0x5A, 1)
 $global:VstretchInstallerFixture.CorruptDownload = $false
 $global:VstretchInstallerFixture.ReleaseTag = 'v9.0.0'
-$global:VstretchInstallerFixture.UserPath = 'C:\Other Tool'
 $global:VstretchInstallerFixture.Opened = @()
 $global:VstretchInstallerFixture.IconRefreshes = 0
+$global:VstretchInstallerFixture.EnvBroadcasts = 0
+$global:VstretchInstallerFixture.OtherRunning = @()
 $shell = New-Object -ComObject WScript.Shell
 $run = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($registryPath)
+$envKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($envRegistryPath)
+$envKey.SetValue('Path', '%USERPROFILE%\Tools;C:\Other Tool', [Microsoft.Win32.RegistryValueKind]::ExpandString)
 $oldConfig = $env:VSTRETCH_CONFIG
 $oldProcessPath = $env:Path
 $ownedProcesses = @()
@@ -64,7 +69,7 @@ try {
     $ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$parseErrors)
     Assert ($parseErrors.Count -eq 0) 'Installer has PowerShell syntax errors.'
     $functions = @{}
-    foreach ($name in @('Invoke-VstretchRequest', 'Open-Vstretch')) {
+    foreach ($name in @('Invoke-VstretchRequest', 'Open-Vstretch', 'Find-OtherRunningVstretch')) {
         $functions[$name] = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $false)
@@ -91,18 +96,25 @@ function Open-Vstretch {
     $global:VstretchInstallerFixture.Opened += $Executable
 }
 '@)
+    $source = $source.Replace($functions['Find-OtherRunningVstretch'].Extent.Text, @'
+function Find-OtherRunningVstretch {
+    param([string]$Destination)
+    return @($global:VstretchInstallerFixture.OtherRunning)
+}
+'@)
     # These substitutions only redirect Windows boundaries in the test copy.
     $source = $source.Replace('[Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)', '$global:VstretchInstallerFixture.Programs')
     $source = $source.Replace('[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)', '$global:VstretchInstallerFixture.Desktop')
     $source = $source.Replace("'Software\Microsoft\Windows\CurrentVersion\Run', `$true", '$global:VstretchInstallerFixture.RegistryPath, $true')
-    $source = $source.Replace("[Environment]::GetEnvironmentVariable('Path', 'User')", '$global:VstretchInstallerFixture.UserPath')
-    $source = $source.Replace("[Environment]::SetEnvironmentVariable('Path', ((`$entries + `$InstallDir) -join ';'), 'User')", '$global:VstretchInstallerFixture.UserPath = (($entries + $InstallDir) -join '';'' )')
+    $source = $source.Replace("OpenSubKey('Environment', `$true)", 'OpenSubKey($global:VstretchInstallerFixture.EnvRegistryPath, $true)')
     $source = $source.Replace('[Vstretch.InstallerShell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)', '$global:VstretchInstallerFixture.IconRefreshes++')
+    $source = $source.Replace("[Vstretch.InstallerShell]::SendMessageTimeoutW(`n                [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]`$ignored)", '$global:VstretchInstallerFixture.EnvBroadcasts++')
+    $source = $source.Replace("[Vstretch.InstallerShell]::SendMessageTimeoutW(`r`n                [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]`$ignored)", '$global:VstretchInstallerFixture.EnvBroadcasts++')
     # Build servers may run without a desktop, where the installer opens nothing.
     $source = $source.Replace('[Environment]::UserInteractive', '$true')
     # Run nothing unless every one of them matched, so an edited installer can
     # never reach this account's shortcuts, startup entry, PATH, or desktop.
-    foreach ($boundary in @('SpecialFolder]::', 'CurrentVersion\Run''', 'EnvironmentVariable(', 'UserInteractive', 'explorer.exe', '::SHChangeNotify(')) {
+    foreach ($boundary in @('SpecialFolder]::', 'CurrentVersion\Run''', "OpenSubKey('Environment'", 'EnvironmentVariable(', 'UserInteractive', 'explorer.exe', '::SHChangeNotify(', '::SendMessageTimeoutW(')) {
         Assert (-not $source.Contains($boundary)) "Installer test is not isolated: $boundary"
     }
     $installer = Join-Path $fixture 'install.ps1'
@@ -194,9 +206,19 @@ function Open-Vstretch {
     Check-Shortcut $global:VstretchInstallerFixture.Programs $destination
     & $installer -InstallDir $installDir -NoShortcut
     & $installer -InstallDir $installDir -NoShortcut
-    Assert (@($global:VstretchInstallerFixture.UserPath -split ';' | Where-Object { $_ -ieq $installDir }).Count -eq 1) 'User PATH is missing or duplicates the installation.'
+    $rawUserPath = [string]$envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    Assert ($envKey.GetValueKind('Path') -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) 'Installer flattened REG_EXPAND_SZ User PATH to REG_SZ.'
+    Assert ($rawUserPath.Contains('%USERPROFILE%\Tools')) 'Installer expanded or removed %USERPROFILE% in User PATH.'
+    Assert (@($rawUserPath -split ';' | Where-Object { $_ -ieq $installDir }).Count -eq 1) 'User PATH is missing or duplicates the installation.'
     Assert (@($env:Path -split ';' | Where-Object { $_ -ieq $installDir }).Count -eq 1) 'Process PATH is missing or duplicates the installation.'
-    Assert ($global:VstretchInstallerFixture.UserPath.Contains('C:\Other Tool')) 'Installer removed another PATH entry.'
+    Assert ($rawUserPath.Contains('C:\Other Tool')) 'Installer removed another PATH entry.'
+    Assert ($global:VstretchInstallerFixture.EnvBroadcasts -eq 1) 'Installer did not broadcast WM_SETTINGCHANGE once after updating PATH.'
+
+    # Warn when another copy (e.g. portable v1.x) is running from another path.
+    $global:VstretchInstallerFixture.OtherRunning = @('C:\Downloads\vstretch.exe')
+    $output = (& $installer -InstallDir $installDir -NoPath -NoShortcut 6>&1 | Out-String)
+    Assert ($output.Contains('Another copy of vstretch is already running') -and $output.Contains('C:\Downloads\vstretch.exe')) 'Installer did not warn about another running vstretch copy.'
+    $global:VstretchInstallerFixture.OtherRunning = @()
     # Everything since the first installation was an update, a reinstall, a repair, or a failure.
     Assert ($global:VstretchInstallerFixture.Opened.Count -eq 1) 'vstretch was opened after something other than a first installation.'
     $quietDir = Join-Path $fixture 'Quiet App'
@@ -211,7 +233,7 @@ function Open-Vstretch {
         $trayPath = Join-Path $trayDir 'vstretch.exe'
         Copy-Item -LiteralPath $TrayExecutable -Destination $trayPath
         $config = Join-Path $fixture 'tray-config.toml'
-        [IO.File]::WriteAllText($config, "auto_stretch = false`nhotkey_enabled = false`nstart_with_windows = false`n[stretch]`nwidth = 1280`nheight = 960`n")
+        [IO.File]::WriteAllText($config, "auto_stretch = false`nhotkey_enabled = false`nstart_with_windows = false`nshare_usage = false`n[stretch]`nwidth = 1280`nheight = 960`n")
         $env:VSTRETCH_CONFIG = $config
         $tray = Start-Process -FilePath $trayPath -ArgumentList '--background' -WindowStyle Hidden -PassThru
         $ownedProcesses += $tray.Id
@@ -254,6 +276,7 @@ function Open-Vstretch {
     $env:VSTRETCH_CONFIG = $oldConfig
     $env:Path = $oldProcessPath
     $run.Dispose()
+    $envKey.Dispose()
     [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($registryPath, $false)
     $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
     $expectedRoot = [IO.Path]::GetFullPath((Join-Path $repo 'target')) + '\'

@@ -7,11 +7,13 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, Bounds, DispatchPhase, Element, ElementId, Entity, GlobalElementId, Hitbox,
-    HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, ScrollHandle, Task, Window, fill, point, px, size,
+    AnyElement, App, Bounds, DispatchPhase, Element, ElementId, Entity, FocusHandle,
+    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce,
+    ScrollHandle, Task, Window, div, fill, point, prelude::*, px, size,
 };
 
+use super::page::answer_scroll_keys;
 use crate::{
     motion::{self, FAST, Tween},
     theme::ActiveTheme,
@@ -35,6 +37,54 @@ struct State {
     moved_at: Option<Instant>,
     /// Redraws once the bar has lingered long enough.
     _fade: Option<Task<()>>,
+}
+
+/// A self-contained scrolling box with the same overlay scroll bar and keyboard
+/// scrolling (Page Up/Down, Home, End) as a page.
+#[derive(IntoElement)]
+pub struct ScrollArea {
+    id: ElementId,
+    max_height: Pixels,
+    focus: Option<FocusHandle>,
+    children: Vec<AnyElement>,
+}
+
+impl ScrollArea {
+    pub fn new(id: impl Into<ElementId>, max_height: Pixels) -> Self {
+        Self {
+            id: id.into(),
+            max_height,
+            focus: None,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn track_focus(mut self, focus: FocusHandle) -> Self {
+        self.focus = Some(focus);
+        self
+    }
+}
+
+impl ParentElement for ScrollArea {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for ScrollArea {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let scroll = window
+            .use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
+        let area = answer_scroll_keys(div().id(self.id.clone()), &scroll)
+            .when_some(self.focus, |this, focus| this.track_focus(&focus))
+            .max_h(self.max_height)
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .children(self.children);
+        with_bar((self.id, "bar"), &scroll, px(2.), area, window, cx)
+    }
 }
 
 /// Wraps an element that scrolls with `handle` and adds the bar, this far from
@@ -116,11 +166,19 @@ impl Element for Scrolling {
         }
 
         let hidden = self.handle.max_offset().y;
-        if hidden < px(1.) {
+        let track = bounds.size.height - self.inset * 2.;
+        if hidden < px(1.) || track < px(1.) {
+            self.state.update(cx, |state, _| {
+                state.grabbed = None;
+                state.over = false;
+                state.moved_at = None;
+                state._fade = None;
+                state.shown.jump(0.);
+                state.offset = self.handle.offset().y;
+            });
             return None;
         }
         let shown = self.shown(window, cx);
-        let track = bounds.size.height - self.inset * 2.;
         let thumb = thumb(track, hidden, -self.handle.offset().y);
         let left = bounds.right() - self.inset - THICKNESS;
         Some(Bar {
@@ -191,8 +249,16 @@ impl Scrolling {
             if state.offset != offset {
                 state.offset = offset;
                 state.moved_at = Some(now);
+                let deadline = now + LINGER;
                 state._fade = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(LINGER).await;
+                    loop {
+                        let delay =
+                            deadline.saturating_duration_since(cx.background_executor().now());
+                        if delay.is_zero() {
+                            break;
+                        }
+                        cx.background_executor().timer(delay).await;
+                    }
                     // Fails only when the area is gone.
                     this.update(cx, |_, cx| cx.notify()).ok();
                 }));
@@ -230,7 +296,12 @@ impl Scrolling {
             window.defer(cx, move |_, cx| set_over(&state, false, cx));
         }
 
-        let Bar { strip, thumb, .. } = bar;
+        let Bar {
+            strip,
+            thumb,
+            shown,
+        } = bar;
+        let visible = shown > 0.;
         let inset = self.inset;
         window.on_mouse_event({
             let (state, handle) = (self.state.clone(), self.handle.clone());
@@ -263,7 +334,7 @@ impl Scrolling {
                 let on_bar = event.button == MouseButton::Left
                     && over(&strip, window)
                     && (thumb.top()..thumb.bottom()).contains(&event.position.y);
-                if phase == DispatchPhase::Capture && on_bar && state.read(cx).shown_at_all() {
+                if phase == DispatchPhase::Capture && on_bar && visible {
                     // Grabbing the bar moves no focus.
                     window.prevent_default();
                     cx.stop_propagation();
@@ -285,12 +356,6 @@ impl Scrolling {
                 }
             }
         });
-    }
-}
-
-impl State {
-    fn shown_at_all(&self) -> bool {
-        self.over || self.moved_at.is_some()
     }
 }
 

@@ -34,11 +34,14 @@ pub fn restart_on_panic() {
     let Ok(executable) = env::current_exe() else {
         return;
     };
+    let noted = AtomicBool::new(false);
     let restarting = AtomicBool::new(false);
     let print = panic::take_hook();
     panic::set_hook(Box::new(move |panic| {
         print(panic);
-        analytics::note_crash(panic, started.elapsed());
+        if !noted.swap(true, Ordering::AcqRel) {
+            analytics::note_crash(panic, started.elapsed());
+        }
         // Two threads can panic at the same moment.
         if started.elapsed() < SETTLED || restarting.swap(true, Ordering::Relaxed) {
             return;

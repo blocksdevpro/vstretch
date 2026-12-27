@@ -18,6 +18,7 @@ actions!(
         Dismiss,
         NextRow,
         PreviousRow,
+        InRowAction,
         Left,
         Right,
         ExtendLeft,
@@ -123,14 +124,32 @@ pub(crate) fn answer_row_keys(row: Stateful<Div>) -> Stateful<Div> {
         .on_action(|_: &PreviousRow, window, cx| focus_row(Window::focus_prev, window, cx))
 }
 
+/// Marks a secondary control inside a row so Up and Down skip past it instead
+/// of landing on actions such as Remove. Tab still reaches it.
+pub(crate) fn skip_row_keys(action: Div) -> Div {
+    action.on_action(|_: &InRowAction, _, _| {})
+}
+
 /// Stays where it is when what comes next is not a row.
 fn focus_row(step: fn(&mut Window, &mut App), window: &mut Window, cx: &mut App) {
     let before = window.focused(cx);
-    step(window, cx);
-    let is_row = window
-        .focused(cx)
-        .is_some_and(|focused| window.is_action_available_in(&NextRow, &focused, cx));
-    if let Some(before) = before.filter(|_| !is_row) {
-        window.focus(&before, cx);
+    loop {
+        step(window, cx);
+        let focused = window.focused(cx);
+        let is_row = focused
+            .as_ref()
+            .is_some_and(|focused| window.is_action_available_in(&NextRow, focused, cx));
+        let in_action = focused
+            .as_ref()
+            .is_some_and(|focused| window.is_action_available_in(&InRowAction, focused, cx));
+        if is_row && !in_action {
+            return;
+        }
+        if !in_action || focused == before {
+            if let Some(before) = before {
+                window.focus(&before, cx);
+            }
+            return;
+        }
     }
 }

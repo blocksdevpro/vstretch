@@ -56,6 +56,8 @@ pub(super) struct Engine<S> {
     system: S,
     config: Config,
     screen: Screen,
+    /// The monitor that `screen` is about.
+    monitor: Option<String>,
     /// The size vstretch put on screen itself. It counts as stretched even if
     /// the settings file names another size meanwhile.
     shown: Option<Size>,
@@ -67,6 +69,9 @@ pub(super) struct Engine<S> {
     wake: WakeRestore,
     /// Next look at a display that is waking up.
     wake_look: Option<Instant>,
+    /// Why the stretch from before sleep isn't back yet. Only worth a notice once
+    /// there is no time left for it.
+    wake_problem: Option<(Notice, String)>,
 
     switching: Option<Target>,
     /// When the flip a person asked for reaches the display.
@@ -96,6 +101,7 @@ pub(super) struct Engine<S> {
 impl<S: System> Engine<S> {
     /// Reads the current state and takes the hotkey. Changes nothing on screen.
     pub(super) fn new(mut system: S, config: Config) -> Self {
+        let monitor = system.monitor();
         let screen = system.screen();
         let starts_with_windows = system.starts_with_windows();
         let updates = Updates::new(system.now());
@@ -103,12 +109,14 @@ impl<S: System> Engine<S> {
             system,
             config,
             screen,
+            monitor,
             shown: None,
             games: Games::default(),
             last_game: None,
             auto: AutoStretch::default(),
             wake: WakeRestore::default(),
             wake_look: None,
+            wake_problem: None,
             switching: None,
             flip_at: None,
             switched_at: None,
@@ -146,6 +154,10 @@ impl<S: System> Engine<S> {
     pub(super) fn command(&mut self, command: Command, sent: Instant) {
         // Once a Quit only waits for an installation, nothing else counts.
         if self.leaving.is_some() || self.updates.quitting {
+            return;
+        }
+        // Too late: the trial is over, and whatever it said still counts.
+        if matches!(command, Command::KeepSize(_)) && self.trial.is_none() {
             return;
         }
         let switches = matches!(
@@ -188,7 +200,7 @@ impl<S: System> Engine<S> {
             Command::Preset(size) => self.pick(size),
             Command::Custom(size) => self.pick_custom(size),
             Command::AddSize(size) => self.add_size(size),
-            // Too late: the trial is over.
+            // Answered before it got here.
             Command::KeepSize(_) => {}
             Command::RemoveSize(size) => self.remove_size(size),
             Command::NativeSize(size) => self.set_native_size(size),
@@ -202,7 +214,7 @@ impl<S: System> Engine<S> {
             Command::StartWithWindows(on) => self.set_start_with_windows(on),
             Command::ShareUsage(on) => self.set_share_usage(on),
             Command::CheckForUpdates => self.check_for_updates(),
-            Command::InstallUpdate => self.install_update(),
+            Command::InstallUpdate { show_window } => self.install_update(show_window),
             Command::Refresh => {
                 self.note(Event::WindowOpened);
                 self.refresh();
@@ -276,8 +288,13 @@ impl<S: System> Engine<S> {
         // While waking, every look counts against a limit. Those have a timer.
         if !self.wake.is_pending() {
             let known = self.screen.current.is_some();
-            self.wake
-                .observe(PowerEvents::default(), self.is_stretched(), known);
+            // A size on trial goes away by itself, but what was there before it
+            // comes back.
+            let stretched = match &self.trial {
+                Some(trial) => trial.was_stretched,
+                None => self.is_stretched(),
+            };
+            self.wake.observe(PowerEvents::default(), stretched, known);
         }
     }
 
@@ -348,7 +365,18 @@ impl<S: System> Engine<S> {
     }
 
     fn read_screen(&mut self) {
-        self.screen = self.system.screen();
+        // In this order: another monitor in between is noticed the next time.
+        let monitor = self.system.monitor();
+        let screen = self.system.screen();
+        // What one monitor or driver refused, another may take.
+        if monitor != self.monitor
+            || screen.panel != self.screen.panel
+            || screen.vendor != self.screen.vendor
+        {
+            self.refused.clear();
+        }
+        self.monitor = monitor;
+        self.screen = screen;
         self.see_current(self.screen.current);
     }
 

@@ -226,36 +226,36 @@ impl RenderOnce for ChoiceRow {
             Toggled::False
         };
         let row = row_button(&press, Role::RadioButton, spoken, window, cx);
-        let element =
-            Place::current()
-                .round(row)
-                .aria_toggled(toggled)
-                .h(CHOICE_HEIGHT)
-                .font_features(tabular())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(self.label),
-                )
-                .child(
-                    trailing(theme)
-                        .children(self.note)
-                        .children(self.action.map(|action| {
-                            div().debug_selector(|| "row-action".into()).child(action)
-                        }))
-                        .child(
-                            // The check's own margin hangs outside, so what is seen of
-                            // it lines up with the switches and buttons of other rows.
-                            div()
-                                .mr(px(-2.))
-                                .child(Icon::new(IconName::Check).color(theme.text.opacity(shown))),
-                        ),
-                )
-                .when_some(self.on_choose, |this, handler| {
-                    this.on_click(move |_, window, cx| handler((), window, cx))
-                });
+        let element = Place::current()
+            .round(row)
+            .aria_toggled(toggled)
+            .h(CHOICE_HEIGHT)
+            .font_features(tabular())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(self.label),
+            )
+            .child(
+                trailing(theme)
+                    .children(self.note)
+                    .children(self.action.map(|action| {
+                        keys::skip_row_keys(div().debug_selector(|| "row-action".into()))
+                            .child(action)
+                    }))
+                    .child(
+                        // The check's own margin hangs outside, so what is seen of
+                        // it lines up with the switches and buttons of other rows.
+                        div()
+                            .mr(px(-2.))
+                            .child(Icon::new(IconName::Check).color(theme.text.opacity(shown))),
+                    ),
+            )
+            .when_some(self.on_choose, |this, handler| {
+                this.on_click(move |_, window, cx| handler((), window, cx))
+            });
         press.watch(Ring::Inside, element)
     }
 }

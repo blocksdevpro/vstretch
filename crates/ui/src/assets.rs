@@ -147,3 +147,37 @@ impl RenderOnce for Icon {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_wordmark_and_font_is_embedded() {
+        let assets = Assets;
+        assert!(
+            assets
+                .load(Wordmark::PATH)
+                .unwrap()
+                .is_some_and(|b| !b.is_empty())
+        );
+        for &icon in IconName::ALL {
+            assert!(
+                assets
+                    .load(icon.path())
+                    .unwrap()
+                    .is_some_and(|b| !b.is_empty()),
+                "missing {}",
+                icon.path()
+            );
+        }
+        assert_eq!(assets.list("").unwrap().len(), IconName::ALL.len() + 1);
+        for font in [
+            include_bytes!("../fonts/Inter-Regular.ttf").as_slice(),
+            include_bytes!("../fonts/Inter-Medium.ttf").as_slice(),
+            include_bytes!("../fonts/Inter-SemiBold.ttf").as_slice(),
+        ] {
+            assert!(font.len() > 12 && &font[..4] == b"\x00\x01\x00\x00");
+        }
+    }
+}

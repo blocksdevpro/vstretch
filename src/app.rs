@@ -10,8 +10,9 @@ use anyhow::{Context, Result};
 use futures::{
     StreamExt,
     channel::mpsc::{self, UnboundedReceiver, UnboundedSender},
+    future::{Either, select},
 };
-use gpui::{AppContext, AsyncApp, Entity, QuitMode, WindowingRequest};
+use gpui::{AppContext, AsyncApp, Entity, QuitMode, WindowId, WindowingRequest};
 use vstretch_core::{
     engine::{self, Command, Control, Event, Handle, Restart, Snapshot, Start},
     platform,
@@ -32,6 +33,8 @@ enum Signal {
     /// The theme, scale, screen or animation setting may be different.
     WindowsChanged,
     CloseWindow,
+    /// That specific window was already closed by GPUI / Windows.
+    WindowGone(WindowId),
     /// Time to look whether Explorer has the tray icon.
     CheckTray,
 }
@@ -108,9 +111,13 @@ async fn follow(
         Ok(tray) => tray,
         Err(error) => {
             // Without a tray there is no way to reach vstretch. Let the engine
-            // put the screen back before giving up.
+            // put the screen back before giving up. Send Quit twice so a failed
+            // restore cannot leave this waiting forever.
             engine.send(Command::Quit);
-            while let Some(signal) = signals.next().await {
+            engine.send(Command::Quit);
+            let mut timeout = Box::pin(pause(Duration::from_secs(5), cx));
+            while let Either::Left((Some(signal), rest)) = select(signals.next(), timeout).await {
+                timeout = rest;
                 if let Signal::Engine(Event::Exit(_)) = signal {
                     break;
                 }
@@ -129,6 +136,7 @@ async fn follow(
         move |request| {
             queue.send(match request {
                 Request::Close => Signal::CloseWindow,
+                Request::Gone(id) => Signal::WindowGone(id),
                 Request::Refresh => Signal::WindowsChanged,
             })
         }
@@ -152,13 +160,16 @@ async fn follow(
                 delay: Duration::ZERO,
                 by: Control::Tray,
             }),
-            Signal::Tray(Action::InstallUpdate) => engine.send(Command::InstallUpdate),
+            Signal::Tray(Action::InstallUpdate) => {
+                engine.send(Command::InstallUpdate { show_window: false })
+            }
             Signal::Tray(Action::Quit) => engine.send(Command::Quit),
             Signal::WindowsChanged => {
                 tray.refresh();
                 window.refresh(cx);
             }
             Signal::CloseWindow => window.close(cx).await,
+            Signal::WindowGone(id) => window.gone(id, cx).await,
             Signal::CheckTray => {
                 // Signing in is the busiest moment of the day. A minute is plenty.
                 if !tray.is_shown() && tray_check < Duration::from_secs(60) {
@@ -189,7 +200,9 @@ fn show(snapshot: Arc<Snapshot>, model: &Entity<Model>, cx: &mut AsyncApp) {
 }
 
 async fn open(window: &mut SettingsWindow, engine: &Handle, cx: &mut AsyncApp) {
-    engine.send(Command::Refresh);
+    if !window.is_open(cx) {
+        engine.send(Command::Refresh);
+    }
     if let Err(error) = window.open(cx).await {
         // The dialog waits for an answer, and the tray should work meanwhile.
         std::thread::spawn(move || {

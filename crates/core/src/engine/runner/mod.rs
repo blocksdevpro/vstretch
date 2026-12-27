@@ -139,7 +139,8 @@ impl Runner {
         let opened_again = platform::tray_activation_event(&path)?;
         // Windows renames a running executable to replace it, so ask now.
         let executable_path = std::env::current_exe().context("locate vstretch.exe")?;
-        recovery::recover().context("recover interrupted display session")?;
+        // Whatever is wrong with it, people need the app to do something about it.
+        let recovered = recovery::recover();
         let had_settings = path.exists();
         let mut config = Config::load_or_init()?;
         let startup = startup::initialize(&mut config);
@@ -155,6 +156,7 @@ impl Runner {
             hotkey: Hotkey::new(window.handle()),
             on_event: on_event.clone(),
             background: background.clone(),
+            executable: executable_path.clone(),
             trial: None,
         };
         let (analytics, news) = Analytics::open(
@@ -173,7 +175,7 @@ impl Runner {
             background,
             games,
             power: PowerWatcher::new(signal.clone()),
-            settings: SettingsFile::watch(path),
+            settings: SettingsFile::watch(path, Instant::now()),
             executable: None,
             window,
             mail,
@@ -191,6 +193,10 @@ impl Runner {
             let cause = format!("start with Windows: {error:#}");
             runner.engine.fail(Notice::CantChangeStartup, cause);
         }
+        if let Err(error) = recovered {
+            let cause = format!("recover interrupted display session: {error:#}");
+            runner.engine.fail(Notice::CantGoNative, cause);
+        }
         let handle = Handle::new(move |command| {
             // Fails only after the engine has stopped, when nobody listens.
             let _ = sender.send(Mail::Command(command, Instant::now()));
@@ -202,7 +208,7 @@ impl Runner {
 
     /// Runs until the engine is done, and says what to start next, if anything.
     fn run(&mut self) -> Option<Restart> {
-        self.executable = ExecutableFile::watch(&self.executable_path);
+        self.executable = ExecutableFile::watch(&self.executable_path, Instant::now());
         loop {
             self.catch_up();
             if let Some(leave) = self.engine.leaving() {
@@ -262,12 +268,12 @@ impl Runner {
             (self.on_event)(Event::OpenWindow);
         }
         if was_set(settings) {
-            self.settings.look(now);
+            self.settings.notified(now);
         }
         if was_set(executable)
             && let Some(file) = &mut self.executable
         {
-            file.look(now);
+            file.notified(now);
         }
         Ok(())
     }
@@ -294,10 +300,6 @@ impl Runner {
             self.games.check_front(now);
         }
         self.update_games();
-        if let Some(pressed) = received.hotkey {
-            self.look_at_games();
-            self.engine.hotkey_pressed(pressed);
-        }
         while let Ok(mail) = self.mail.try_recv() {
             match mail {
                 Mail::Command(command, sent) => {
@@ -309,9 +311,17 @@ impl Runner {
                 Mail::Reported(answer) => self.analytics.answered(answer, Instant::now()),
             }
         }
+        // After the mail: the window may have started listening for new keys, and
+        // then the press is meant for it.
+        if let Some(pressed) = received.hotkey {
+            self.look_at_games();
+            self.engine.hotkey_pressed(pressed);
+        }
         self.engine.run_due();
         let now = Instant::now();
-        if let Some(file) = &mut self.executable
+        // Someone who quits doesn't want the new version to start instead.
+        if self.engine.leaving().is_none()
+            && let Some(file) = &mut self.executable
             && file.is_replaced(now)
             && !self.engine.executable_replaced()
         {
@@ -332,7 +342,10 @@ impl Runner {
         for event in self.engine.take_events() {
             self.analytics.collect(&event, monitor, now);
         }
-        if let Some(request) = self.analytics.save_and_send(now) {
+        if self.engine.leaving().is_some() {
+            // Nobody would hear the answer. The next start sends it.
+            self.analytics.save(now);
+        } else if let Some(request) = self.analytics.save_and_send(now) {
             self.background.run(move || request.send(), Mail::Reported);
         }
     }
@@ -341,7 +354,7 @@ impl Runner {
     fn prepare(&mut self, command: &Command) {
         match command {
             Command::Refresh => {
-                self.settings.look(Instant::now());
+                self.settings.check_now(Instant::now());
                 self.look_at_games();
             }
             Command::Flip { .. }

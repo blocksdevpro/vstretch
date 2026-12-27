@@ -25,6 +25,7 @@ pub use controls::{
 pub use layout::{
     card::{Card, ChoiceRow, Expander, Row},
     page::{Page, PageHeader, SectionLabel},
+    scroll::ScrollArea,
     title_bar::{TITLE_BAR_HEIGHT, TitleBar},
 };
 pub use text::FadeText;

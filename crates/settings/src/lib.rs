@@ -10,6 +10,7 @@ mod custom_size;
 #[path = "../examples/support/monitors.rs"]
 mod fixtures;
 mod keep_dialog;
+mod licenses_dialog;
 mod monitor;
 mod options;
 mod pages;
@@ -23,8 +24,8 @@ mod tests;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Global, IntoElement, KeyDownEvent, Render, Subscription,
-    Window, div, prelude::*, px,
+    AnyView, App, Context, Entity, FocusHandle, Global, IntoElement, KeyDownEvent, Render,
+    Subscription, Window, div, prelude::*, px,
 };
 use vstretch_core::{
     display::Size,
@@ -36,6 +37,7 @@ pub use pages::PageName;
 
 use custom_dialog::{CustomDialog, CustomDialogEvent};
 use keep_dialog::KeepDialog;
+use licenses_dialog::{LicensesDialog, LicensesDialogEvent};
 use pages::general::CopyState;
 use recorder::Recorder;
 
@@ -71,6 +73,8 @@ pub struct SettingsView {
     shows_missing: bool,
     /// The preset that was just clicked, until the engine says how it went.
     asked_size: Option<AskedSize>,
+    /// True after sending `AddSize` until the engine reports the trial or ends switching.
+    asked_add: bool,
     switching: Option<status::Switching>,
     copy: CopyState,
 }
@@ -82,7 +86,7 @@ struct AskedSize {
 }
 
 struct OpenDialog {
-    view: Entity<CustomDialog>,
+    view: AnyView,
     /// What had the focus before, to give it back.
     opener: Option<FocusHandle>,
     _events: Subscription,
@@ -94,6 +98,13 @@ impl SettingsView {
         cx.observe_window_appearance(window, |_, window, cx| theme::follow_window(window, cx))
             .detach();
         cx.observe(&model, |view, _, cx| {
+            let snapshot = view.snapshot(cx);
+            if !snapshot.config.hotkey_enabled {
+                view.stop_recording(cx);
+            }
+            if snapshot.trial.is_some() || snapshot.notice.is_some() {
+                view.asked_add = false;
+            }
             view.settle_asked_size(cx);
             view.follow_switching(cx);
             view.follow_trial(cx);
@@ -113,8 +124,9 @@ impl SettingsView {
         cx.on_release(|view, cx| {
             let engine = view.engine(cx);
             view.recorder.stop(&engine);
-            // Nobody is left to say yes.
-            if view.snapshot(cx).trial.is_some() {
+            // Nobody is left to say yes, even if the trial is still starting.
+            let snapshot = view.snapshot(cx);
+            if snapshot.trial.is_some() || snapshot.switching.is_some() || view.asked_add {
                 engine.send(Command::KeepSize(false));
             }
         })
@@ -134,6 +146,7 @@ impl SettingsView {
             recorder: Recorder::default(),
             shows_missing: false,
             asked_size: None,
+            asked_add: false,
             switching: None,
             copy: CopyState::default(),
         };
@@ -155,7 +168,7 @@ impl SettingsView {
 
     /// Asks for a size that isn't in the list.
     pub fn open_custom_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.keep.is_some() || self.snapshot(cx).switching.is_some() {
             return;
         }
         let opener = window.focused(cx);
@@ -167,7 +180,26 @@ impl SettingsView {
             this.close_dialog(window, cx);
         });
         self.dialog = Some(OpenDialog {
-            view,
+            view: view.into(),
+            opener,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Shows the license texts for vstretch and the third-party work embedded in it.
+    pub fn open_licenses_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog.is_some() || self.keep.is_some() {
+            return;
+        }
+        let opener = window.focused(cx);
+        let view = cx.new(|cx| LicensesDialog::new(window, cx));
+        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+            let LicensesDialogEvent::Close = event;
+            this.close_dialog(window, cx);
+        });
+        self.dialog = Some(OpenDialog {
+            view: view.into(),
             opener,
             _events: events,
         });
@@ -184,6 +216,10 @@ impl SettingsView {
     /// Asks about a new size as long as it is on screen.
     fn follow_trial(&mut self, cx: &mut Context<Self>) {
         let trial = self.snapshot(cx).trial;
+        if trial.is_some() {
+            // Two dialogs would fight for focus and cover Keep / Go back.
+            self.dialog = None;
+        }
         let asked = self.keep.as_ref().map(|dialog| dialog.read(cx).trial);
         if asked != trial {
             let model = self.model.clone();

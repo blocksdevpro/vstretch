@@ -74,6 +74,9 @@ impl<'a> Monitor<'a> {
     /// `None` when native is unknown.
     pub fn percent_wider(self, size: Size) -> Option<i64> {
         let native = self.native?;
+        if size.width == 0 || size.height == 0 || native.width == 0 || native.height == 0 {
+            return None;
+        }
         let change = ratio(native.size()) / ratio(size);
         Some((change * 100. - 100.).round() as i64)
     }

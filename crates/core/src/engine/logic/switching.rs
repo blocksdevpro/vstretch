@@ -214,9 +214,9 @@ impl<S: System> Engine<S> {
             return;
         };
         self.auto.retarget(native);
-        if !self.is_native()
-            && let Err(error) = self.system.set_restore_target(native)
-        {
+        // Also when the screen looks native: right after waking that may be only
+        // for a moment.
+        if let Err(error) = self.system.set_restore_target(native) {
             last_error::record(&format!("{error:#}"));
         }
     }
@@ -248,7 +248,7 @@ impl<S: System> Engine<S> {
         }
         if self.updates.is_installing() {
             // Ending now could leave half an update behind.
-            self.updates.quitting = true;
+            self.updates.finish();
         } else {
             self.leaving = Some(Leave::Quit);
         }
@@ -348,5 +348,6 @@ impl<S: System> Engine<S> {
     pub(super) fn stop_waking(&mut self) {
         self.wake.cancel();
         self.wake_look = None;
+        self.wake_problem = None;
     }
 }

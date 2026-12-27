@@ -28,7 +28,8 @@ pub use apply::apply_mode;
 pub use ccd::has_bars;
 pub use diagnose::diagnose;
 pub use modes::{
-    available_modes, current_mode, desktop_snapshot, panel_and_selectable_modes, saved_mode,
+    available_modes, current_mode, desktop_snapshot, display_identity, panel_and_selectable_modes,
+    refresh_modes, saved_mode,
 };
 pub use panel::panel_mode;
 

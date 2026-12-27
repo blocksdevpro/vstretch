@@ -6,7 +6,7 @@ use anyhow::Result;
 
 use crate::{
     config::{Config, Profile},
-    display::{Mode, Screen, Size, Stretched},
+    display::{Mode, Screen, Size, Stretched, driver::Kept},
     engine::Snapshot,
     update::Release,
 };
@@ -19,6 +19,8 @@ pub(in crate::engine) trait System {
 
     /// Everything about the display. Slow, so only when it may have changed.
     fn screen(&mut self) -> Screen;
+    /// Which monitor is the primary one. `None` if Windows doesn't name it.
+    fn monitor(&mut self) -> Option<String>;
     /// Only what is on screen now.
     fn current(&mut self) -> Option<Mode>;
     /// Fills the monitor with `mode` and returns what Windows really applied.
@@ -34,9 +36,11 @@ pub(in crate::engine) trait System {
 
     /// Shows a size the monitor doesn't offer, without adding it yet.
     fn try_size(&mut self, size: Size) -> Result<()>;
-    /// Goes back to the screen before [`System::try_size`]. `keep` adds the size
-    /// to the graphics driver first.
-    fn end_trial(&mut self, keep: bool) -> Result<()>;
+    /// Adds the size to the graphics driver, then goes back to the screen before
+    /// [`System::try_size`]. Fails only if the driver has nothing new.
+    fn keep_size(&mut self) -> Result<Kept>;
+    /// Goes back to the screen before [`System::try_size`].
+    fn undo_size(&mut self) -> Result<()>;
     /// Takes out a size that vstretch added. It isn't on screen now.
     fn remove_size(&mut self, mode: Mode) -> Result<()>;
 

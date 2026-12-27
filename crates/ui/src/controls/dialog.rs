@@ -4,7 +4,7 @@ use std::{rc::Rc, time::Duration};
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, IntoElement, MouseButton, ParentElement,
-    RenderOnce, Role, SharedString, Window, deferred, div, prelude::*, px, text,
+    Pixels, RenderOnce, Role, SharedString, Window, deferred, div, prelude::*, px, text,
 };
 
 use super::{
@@ -25,6 +25,7 @@ use crate::{
 pub struct Dialog {
     id: ElementId,
     title: SharedString,
+    width: Pixels,
     children: Vec<AnyElement>,
     on_dismiss: Option<OnChange<()>>,
 }
@@ -34,9 +35,15 @@ impl Dialog {
         Self {
             id: id.into(),
             title: title.into(),
+            width: px(320.),
             children: Vec::new(),
             on_dismiss: None,
         }
+    }
+
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = width;
+        self
     }
 
     pub fn on_dismiss(mut self, handler: impl Fn((), &mut Window, &mut App) + 'static) -> Self {
@@ -108,7 +115,7 @@ impl RenderOnce for Dialog {
             .top(motion::rise(panel, window))
             .opacity(panel)
             .occlude()
-            .w(px(320.))
+            .w(self.width)
             .p(px(20.))
             .type_size(BODY)
             .text_color(theme.text)

@@ -12,7 +12,7 @@ use std::{cell::Cell, rc::Rc};
 use anyhow::{Context as _, Result};
 use gpui::{
     App, AppContext, AsyncApp, Context, Entity, GraphicalEnvironment, Subscription, Window,
-    WindowHandle, WindowOptions, WindowingRequest, px, size,
+    WindowHandle, WindowId, WindowOptions, WindowingRequest, px, size,
 };
 use vstretch_settings::{Model, SettingsView, WINDOW_SIZE};
 use vstretch_ui::{ActiveTheme, Theme, TitleBar};
@@ -25,6 +25,8 @@ use spot::{Area, Spot};
 pub enum Request {
     /// Someone pressed the close button.
     Close,
+    /// That specific window went away outside [`SettingsWindow::close`].
+    Gone(WindowId),
     Refresh,
 }
 
@@ -50,6 +52,27 @@ struct Open {
 struct Last {
     spot: Rc<Cell<Option<Spot>>>,
     maximized: Rc<Cell<bool>>,
+    /// True while vstretch itself is moving the window, so Windows' re-entrant
+    /// bounds callbacks don't overwrite the user's remembered place.
+    placing: Rc<Cell<bool>>,
+    /// True between restoring from a screen change while aside and the queued
+    /// refresh placing it back, so both `WM_MOVE` and `WM_SIZE` don't record
+    /// Windows' stale restore bounds.
+    restoring: Rc<Cell<bool>>,
+}
+
+impl Last {
+    fn place(&self, native: NativeWindow, area: Area, screen: spot::Screen) {
+        struct Reset(Rc<Cell<bool>>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
+        self.placing.set(true);
+        let _reset = Reset(self.placing.clone());
+        native.place(area, screen);
+    }
 }
 
 impl SettingsWindow {
@@ -63,11 +86,21 @@ impl SettingsWindow {
         }
     }
 
+    pub fn is_open(&self, cx: &AsyncApp) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|open| cx.update(|cx| open.handle.read(cx).is_ok()))
+    }
+
     /// Opens the window, or brings the open one to the front.
     pub async fn open(&mut self, cx: &mut AsyncApp) -> Result<()> {
         if let Some(open) = &self.open {
-            open.native.bring_to_front();
-            return Ok(());
+            if cx.update(|cx| open.handle.read(cx).is_ok()) {
+                open.native.bring_to_front();
+                return Ok(());
+            }
+            // The window went away outside our close path.
+            self.release(cx).await;
         }
         if !self.ready {
             cx.update(vstretch_ui::init)?;
@@ -93,6 +126,7 @@ impl SettingsWindow {
 
     /// Makes the window in its place, but hidden.
     async fn create(&self, cx: &mut AsyncApp) -> Result<Open> {
+        self.last.restoring.set(false);
         cx.update(follow_animation_setting);
         let (width, height) = WINDOW_SIZE;
         let options = WindowOptions {
@@ -104,44 +138,57 @@ impl SettingsWindow {
             ..Default::default()
         };
         let model = self.model.clone();
+        let ask = self.ask.clone();
         let handle = cx
             .update(|cx| {
                 cx.open_window(options, move |window, cx| {
+                    window.on_window_should_close(cx, {
+                        let ask = ask.clone();
+                        move |_, _| {
+                            // GPUI would close it at some later moment, and a click
+                            // on the tray icon could slip in between.
+                            ask(Request::Close);
+                            false
+                        }
+                    });
                     cx.new(|cx| SettingsView::new(model, window, cx))
                 })
             })
             .await
             .context("open the settings window")?;
-        let native =
-            cx.update(|cx| handle.update(cx, |_, window, _| NativeWindow::of(window)))??;
+        let finish = || -> Result<Open> {
+            let native =
+                cx.update(|cx| handle.update(cx, |_, window, _| NativeWindow::of(window)))??;
 
-        let mut spot = self.last.spot.get().unwrap_or_else(first_spot);
-        let screen = native::screen_with(spot.area());
-        let area = spot.settle(screen);
-        self.last.spot.set(Some(spot));
-        native.place(area, screen);
+            if let Some(mut spot) = self.last.spot.get().or_else(first_spot)
+                && let Some(screen) = native::screen_with(spot.area()).or_else(|| native.screen())
+            {
+                let area = spot.settle(screen);
+                self.last.spot.set(Some(spot));
+                self.last.place(native, area, screen);
+            }
 
-        let last = self.last.clone();
-        let ask = self.ask.clone();
-        let frame = cx.update(|cx| {
-            handle.update(cx, |_, window, cx| {
-                window.on_window_should_close(cx, {
-                    let ask = ask.clone();
-                    move |_, _| {
-                        // GPUI would close it at some later moment, and a click
-                        // on the tray icon could slip in between.
-                        ask(Request::Close);
-                        false
-                    }
-                });
-                cx.new(|cx| Frame::new(native, last, ask, window, cx))
+            let last = self.last.clone();
+            let ask = self.ask.clone();
+            let frame = cx.update(|cx| {
+                handle.update(cx, |_, window, cx| {
+                    cx.new(|cx| Frame::new(native, last, ask, window, cx))
+                })
+            })?;
+            Ok(Open {
+                handle,
+                native,
+                _frame: frame,
             })
-        })?;
-        Ok(Open {
-            handle,
-            native,
-            _frame: frame,
-        })
+        };
+        match finish() {
+            Ok(open) => Ok(open),
+            Err(error) => {
+                // Remove the leaked window so `release` can return to headless mode.
+                let _ = cx.update(|cx| handle.update(cx, |_, window, _| window.remove_window()));
+                Err(error)
+            }
+        }
     }
 
     pub async fn close(&mut self, cx: &mut AsyncApp) {
@@ -155,8 +202,19 @@ impl SettingsWindow {
         }
     }
 
+    pub async fn gone(&mut self, id: WindowId, cx: &mut AsyncApp) {
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.handle.window_id() == id)
+        {
+            self.release(cx).await;
+        }
+    }
+
     async fn release(&mut self, cx: &mut AsyncApp) {
         self.open = None;
+        self.last.restoring.set(false);
         // Fails only when it is already released.
         let _ = cx
             .update(|cx| cx.request_windowing(WindowingRequest::Headless))
@@ -165,12 +223,21 @@ impl SettingsWindow {
 
     /// Windows changed something: the screen, the scale, or the animation setting.
     pub fn refresh(&self, cx: &mut AsyncApp) {
+        struct ClearRestoring(Rc<Cell<bool>>);
+        impl Drop for ClearRestoring {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
+        let _clear = ClearRestoring(self.last.restoring.clone());
         let Some(open) = &self.open else {
             return;
         };
         cx.update(follow_animation_setting);
         let native = open.native;
-        let screen = native.screen();
+        let Some(screen) = native.screen() else {
+            return;
+        };
         let Some(mut spot) = self.last.spot.get() else {
             return;
         };
@@ -178,16 +245,19 @@ impl SettingsWindow {
         self.last.spot.set(Some(spot));
         // These two get their place when they are restored.
         if !native.is_minimized() && !native.is_maximized() {
-            native.place(area, screen);
+            self.last.place(native, area, screen);
         }
     }
 }
 
 /// In the middle of the screen with the tray.
-fn first_spot() -> Spot {
-    let screen = native::tray_screen();
+fn first_spot() -> Option<Spot> {
+    let screen = native::tray_screen()?;
     let (width, height) = native::outer_size(WINDOW_SIZE, screen.dpi);
-    Spot::new(Area::centered(width, height, screen.work), screen)
+    Some(Spot::new(
+        Area::centered(width, height, screen.work),
+        screen,
+    ))
 }
 
 fn follow_animation_setting(cx: &mut App) {
@@ -200,9 +270,9 @@ struct Frame {
     last: Last,
     ask: Ask,
     icons: Option<WindowIcons>,
-    /// Minimized or maximized, so its place says nothing about where it belongs.
-    aside: bool,
-    _subscriptions: [Subscription; 2],
+    /// The screen as it was when the window was minimized or maximized.
+    aside: Option<spot::Screen>,
+    _subscriptions: [Subscription; 3],
 }
 
 impl Frame {
@@ -213,15 +283,22 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let id = window.window_handle().window_id();
+        let on_close = ask.clone();
         let mut frame = Self {
             native,
             last,
             ask,
             icons: None,
-            aside: false,
+            aside: None,
             _subscriptions: [
                 cx.observe_global::<Theme>(|frame, cx| frame.dress(cx)),
                 cx.observe_window_bounds(window, |frame, _, cx| frame.moved(cx)),
+                cx.on_window_closed(move |_, closed| {
+                    if closed == id {
+                        on_close(Request::Gone(id));
+                    }
+                }),
             ],
         };
         frame.dress(cx);
@@ -230,7 +307,10 @@ impl Frame {
 
     fn dress(&mut self, cx: &mut Context<Self>) {
         let dark = cx.theme().dark;
-        let dpi = self.native.screen().dpi;
+        let Some(screen) = self.native.screen() else {
+            return;
+        };
+        let dpi = screen.dpi;
         if !self
             .icons
             .as_ref()
@@ -243,13 +323,18 @@ impl Frame {
     }
 
     fn moved(&mut self, cx: &mut Context<Self>) {
-        let screen = self.native.screen();
-        if self
+        let Some(screen) = self.native.screen() else {
+            return;
+        };
+        if !self
             .icons
             .as_ref()
-            .is_some_and(|icons| !icons.fit(cx.theme().dark, screen.dpi))
+            .is_some_and(|icons| icons.fit(cx.theme().dark, screen.dpi))
         {
             self.dress(cx);
+        }
+        if self.last.placing.get() {
+            return;
         }
         let minimized = self.native.is_minimized();
         let maximized = self.native.is_maximized();
@@ -257,16 +342,36 @@ impl Frame {
             self.last.maximized.set(maximized);
         }
         if minimized || maximized {
-            self.aside = true;
+            self.aside = self.aside.or(Some(screen));
             return;
         }
-        if let (Some(mut spot), Some(area)) = (self.last.spot.get(), self.native.area(screen)) {
-            spot.moved(area, screen);
+        if self.aside.take().is_some_and(|before| before != screen) {
+            // The screen changed while the window was aside; ignore both
+            // WM_MOVE and WM_SIZE until the queued refresh settles it.
+            self.last.restoring.set(true);
+            (self.ask)(Request::Refresh);
+            return;
+        }
+        if self.last.restoring.get() {
+            return;
+        }
+        if let Some(area) = self.native.area(screen) {
+            let spot = match self.last.spot.get() {
+                Some(mut spot) => {
+                    spot.moved(area, screen);
+                    spot
+                }
+                None => Spot::new(area, screen),
+            };
             self.last.spot.set(Some(spot));
         }
-        if std::mem::take(&mut self.aside) {
-            // The screen may have become smaller while the window was away.
-            (self.ask)(Request::Refresh);
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        if self.icons.is_some() {
+            self.native.clear_icons();
         }
     }
 }

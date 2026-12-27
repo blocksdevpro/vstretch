@@ -223,15 +223,13 @@ pub fn has_bars() -> bool {
     // GDI knows about a full-screen request that CCD doesn't show.
     let fills = current_devmode()
         .is_ok_and(|devmode| devmode_fixed_output(&devmode) == Some(STRETCH_SCALING));
+    // Several monitors can show the same desktop.
     !fills
-        && config
-            .paths
-            .iter()
-            .find(|path| path_matches_gdi_name(path, &primary_name))
-            .is_some_and(|path| {
-                desktop_and_signal(&config.modes, path)
+        && config.paths.iter().any(|path| {
+            path_matches_gdi_name(path, &primary_name)
+                && desktop_and_signal(&config.modes, path)
                     .is_some_and(|sizes| leaves_bars(path.targetInfo.scaling, sizes))
-            })
+        })
 }
 
 fn leaves_bars(scaling: DISPLAYCONFIG_SCALING, (desktop, signal): Sizes) -> bool {
@@ -239,8 +237,8 @@ fn leaves_bars(scaling: DISPLAYCONFIG_SCALING, (desktop, signal): Sizes) -> bool
         DISPLAYCONFIG_SCALING_CENTERED => desktop != signal,
         // The picture keeps its shape, which only shows on a monitor with another.
         DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX => {
-            let wide = u64::from(desktop.0) * u64::from(signal.1);
-            let tall = u64::from(desktop.1) * u64::from(signal.0);
+            let wide = u128::from(desktop.0) * u128::from(signal.1);
+            let tall = u128::from(desktop.1) * u128::from(signal.0);
             // 1366 × 768 is a hair off 16:9, and nobody sees that.
             wide.abs_diff(tall) * 100 > wide.max(tall)
         }
@@ -260,6 +258,8 @@ mod tests {
         assert!(leaves_bars(aspect, ((1440, 1080), PANEL)));
         assert!(!leaves_bars(aspect, ((1920, 1080), PANEL)));
         assert!(!leaves_bars(aspect, ((1366, 768), PANEL)));
+        let endless = (u32::MAX, 1);
+        assert!(leaves_bars(aspect, (endless, (1, u32::MAX))));
         let centered = DISPLAYCONFIG_SCALING_CENTERED;
         assert!(leaves_bars(centered, ((1920, 1080), PANEL)));
         assert!(!leaves_bars(centered, (PANEL, PANEL)));
