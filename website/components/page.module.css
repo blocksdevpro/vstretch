@@ -1,0 +1,4 @@
+/* The pages after the first one: a heading, and something to read. */
+.frame { display: flex; flex-direction: column; min-height: calc(100svh - var(--bar)); }
+.main { flex: 1; width: calc(100% - 2 * var(--gutter)); margin-inline: auto; padding-block: clamp(40px, 6vw, 104px) clamp(88px, 9vw, 160px); }
+.title { font-size: clamp(38px, 4.6vw, 76px); font-weight: 600; letter-spacing: -0.036em; line-height: 1.05; text-wrap: balance; }

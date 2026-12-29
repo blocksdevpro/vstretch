@@ -1,62 +1,51 @@
-# vstretch landing page
+# vstretch website
 
-A Next.js App Router site for Windows FPS players, with TypeScript, Tailwind CSS 4, and shadcn/ui components generated from the official registry. The landing page uses short copy, a consistent type scale, and an interactive preview. A subtle verify-download helper with source and checksum links stays collapsed. Setup instructions, terminal usage, and FAQ answers open on demand.
+The site at [vstretch.blocksdev.pro](https://vstretch.blocksdev.pro): a Next.js static export with plain CSS modules. No UI library and no CSS framework.
 
-The page has a centered hero, crosshair preview, numbered step cards, and a two-column FAQ. The tray preview uses React state and shadcn Toggle Group and Select controls. Its grid and crosshair stretch horizontally when selected, without changing a visitor's display. In-game scaling varies. Tailwind handles the responsive layout and warm color theme. DM Sans is bundled by `next/font`. Body text is 16px, with secondary information in collapsed disclosures.
-
-The copy follows the current Rust app and the root `README.md`. At build time, `lib/release.ts` reads GitHub's latest stable release for its version, executable size, and SHA-256, and totals download counts across all releases for the initial footer count. In the browser, `components/download-count.tsx` refreshes that total live from GitHub's public Releases API (falling back silently to the build-time count if GitHub is unavailable or rate-limited). Source and checksum links are pinned to the latest release so the hash matches. If GitHub is unavailable at build time, the page links to the latest release without inventing metadata or counts. Rebuild the production deployment after publishing a GitHub release to refresh the pinned static metadata. The page distinguishes pre-v1.2.0 terminal releases from tray releases.
-
-Retrieval uses same-domain endpoints: `/download` redirects to the pinned `vstretch.exe` asset, while `/install.ps1` and `/install.sh` serve the repository installers (`scripts/sync-site-assets.mjs` copies them to `public/` on `prebuild`). The install command is `irm https://vstretch.blocksdev.pro/install.ps1 | iex` and Git Bash uses `curl -fsSL https://vstretch.blocksdev.pro/install.sh | sh`. `/changelog` renders the root `CHANGELOG.md` at build time.
-
-The current published executable is unsigned and SignPath signing is in progress. The verify helper stays intentionally subtle until signed builds ship; flip it to a signed/publisher message once releases are signed. `devIndicators: false` hides Next.js's development indicator; static production exports do not ship that overlay.
+`main` deploys to production through Vercel. The site describes vstretch 2.0, so it belongs on `main` together with the 2.0 release, not before.
 
 ## Develop
 
-Run these commands in the `website` directory:
+Run these in `website`:
 
 ```powershell
 bun install
-bun run dev
+bun run dev        # http://127.0.0.1:4173
 ```
 
-Open `http://127.0.0.1:4173`.
-
-## Build and verify
+## Build and check
 
 ```powershell
-bun run build
 bun run typecheck
-bun run check
+bun run build      # writes out/
+bun run check      # tests out/
 ```
 
-Next.js exports the production site to `out`, including React controls and bundled assets. Vercel's GitHub integration deploys `main` to `vstretch.blocksdev.pro` and creates preview deployments for `develop`. The `.openai/hosting.json` manifest belongs to the older Sites copy. To preview the production build locally:
+`scripts/check-site.mjs` tests the export: headings, ids, links, pictures, titles, canonical addresses, that the installers match the repository's, that the download, version and checksum belong to one release, the wording about signing and anti-cheat, the length of the first page, and the contrast of the theme in light and dark. Layout, motion and keyboard still need a real browser.
 
-```powershell
-python -m http.server 4173 --bind 127.0.0.1 --directory out
-```
+## What comes from where
 
-`scripts/check-site.mjs` verifies the production export, framework dependencies, heading structure, section links, local assets, installer source, download/source consistency, safety copy, and WCAG AA text contrast for the theme's foreground/background pairs. It also checks that FAQ/setup details start collapsed and the initial page stays within a 300-word budget. Browser verification is still needed for interactive controls and responsive layout.
+- **Version, size, checksum, download address:** GitHub's latest stable release, read at build time by `lib/release.ts`. Publish a release first, then build or rebuild production, or the site shows and offers the one before. Without GitHub the pages link to the latest release and show no numbers.
+- **Download count:** from the build, then refreshed once per visit in the browser.
+- **Changelog:** the root `CHANGELOG.md`. An entry without a date isn't out yet and is left out.
+- **`/install.ps1`, `/install.sh`:** copied from the repository root before each build.
+- **`/privacy.html`:** the old address, redirected to `/privacy` in `vercel.json`.
+- **Analytics:** Vercel Web Analytics. The privacy page describes what it stores, so change both together. What the app itself shares is listed there too, the same as in the root `README.md`.
 
 ## Structure
 
-- `app/page.tsx`: landing page copy and layout.
-- `app/download/page.tsx`: same-domain redirect to the pinned release asset.
-- `app/changelog/page.tsx`: release notes rendered from the root `CHANGELOG.md`.
-- `app/globals.css`: Tailwind theme and display illustration.
-- `components/download-count.tsx`: footer download counter with build-time initial count and live GitHub refresh.
-- `components/tray-preview.tsx`: interactive tray preview.
-- `components/copy-command.tsx`: copyable PowerShell installer.
-- `components/ui`: shadcn component source.
-- `lib/site.ts`: shared site endpoints, repository, and installer commands.
-- `lib/release.ts`: build-time GitHub release metadata and pinned asset links.
-- `scripts/sync-site-assets.mjs`: copies root installers to `public/` for `/install.ps1` and `/install.sh`.
+- `app/`: one folder per page, the theme (`globals.css`), icons, sitemap and robots.
+- `components/stage/`: the first screen. The picture, the opponent and the switch are placed in parts of the picture's height; the numbers are explained in `stage.module.css`.
+- `components/app-window/`: a working copy of the 2.0 settings window, at the app's own sizes. Used on the first screen and in its own section.
+- `components/vstretch-provider.tsx`: what the demos share: the chosen size, the switch and the hotkey.
+- `components/sections/`: the rest of the first page.
+- `components/page.tsx`, `setup.tsx`: the frame of the other pages, and everything about getting vstretch.
+- `lib/`: addresses, release data, changelog, presets.
+- `scripts/scene/`: how the pictures are made. `scripts/share/share.html`: the picture for shared links, saved as `public/share.jpg`.
 
-## Design references
+## Rules
 
-- [USWDS typography](https://designsystem.digital.gov/components/typography/): comfortable body text, line length, and hierarchy.
-- [GOV.UK type scale](https://design-system.service.gov.uk/styles/type-scale/): consistent sizes and vertical rhythm across screen widths.
-- [NN/g progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/): reveal secondary instructions on demand.
-- [NN/g web reading](https://www.nngroup.com/articles/how-users-read-on-the-web/): concise, scannable copy.
-- [NN/g on aesthetic and minimalist design](https://www.nngroup.com/articles/aesthetic-minimalist-design/): keep core information visible and reveal secondary information when requested.
-- [W3C contrast guidance](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html): readable text contrast.
-- [W3C text spacing guidance](https://www.w3.org/WAI/WCAG22/Understanding/text-spacing.html): relative font sizes and flexible content containers.
+- The theme is Stone and orange, the app's own colors (`crates/ui/src/theme.rs`). Orange means "stretched" and nothing else; the crosshair is the one exception. The site follows the system's light or dark mode.
+- Inter 400, 500 and 600. The name is the drawn wordmark, never with the v icon next to it.
+- Scrolling is the browser's own. Things that move with it use CSS scroll timelines, so a browser without them, or a visitor who wants less motion, simply sees the finished page.
+- No game art, maps, characters or logos. No promises about FPS, aim, bans or anti-cheat.

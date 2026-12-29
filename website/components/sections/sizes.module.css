@@ -1,0 +1,27 @@
+.sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(12px, 1.4vw, 24px); margin-top: clamp(36px, 4vw, 72px); }
+.view { container-type: inline-size; position: relative; aspect-ratio: 0.72; margin-bottom: 18px; overflow: hidden; border-radius: 14px; background: var(--frame); }
+/* The picture is a little wider than its frame, and the opponent's eyes are in the middle of both. */
+.view picture { position: absolute; inset: 0 -2%; scale: var(--s) 1; }
+.view img { width: 100%; height: 100%; object-fit: cover; }
+/* As under the opponent on the first screen: the thin line is the normal width, orange is what the stretch adds. */
+.wider, .normal { position: absolute; top: 91.5%; left: calc(50% - 22.4% + 1%); width: 44.8%; height: 9px; }
+.normal { border: solid var(--text); border-width: 0 1px; }
+.normal::before { content: ""; position: absolute; inset: 4px 0 auto; height: 1px; background: var(--text); }
+.wider { height: 11px; margin-top: -1px; scale: var(--s) 1; border: solid var(--signal); border-width: 0 calc(2px / var(--s)); background: linear-gradient(var(--signal) 0 0) center / 100% 2px no-repeat; }
+.sizes li:not([data-stretched="true"]) .wider { display: none; }
+.sizes h3 { font-size: clamp(19px, 1.5vw, 24px); font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; }
+.sizes p { margin-top: 2px; font-size: 16px; line-height: 1.5; }
+.sizes small { display: block; margin-top: 6px; color: var(--faint); font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.note { margin-top: 32px; color: var(--faint); font-size: 15px; line-height: 1.5; text-wrap: pretty; }
+@media (max-width: 899px) {
+  .sizes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 12px; }
+  .view { margin-bottom: 14px; border-radius: 12px; }
+}
+/* They start at the normal width and widen as they come up. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .view { view-timeline: --view; }
+    .view picture, .wider { animation: widen linear both; animation-timeline: --view; animation-range: cover 24% cover 52%; }
+  }
+}
+@keyframes widen { from { scale: 1 1; } }

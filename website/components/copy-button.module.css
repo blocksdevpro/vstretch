@@ -1,0 +1,4 @@
+.copy { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; min-width: 98px; height: 40px; padding: 0 12px; border-radius: 8px; background: var(--track); font-size: 15px; font-weight: 500; white-space: nowrap; transition: background 160ms, scale 160ms; }
+.copy:active { scale: 0.97; }
+.copy svg { width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) { .copy:hover { background: var(--hover); } }

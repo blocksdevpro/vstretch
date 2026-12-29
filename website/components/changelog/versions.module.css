@@ -1,0 +1,13 @@
+.versions { position: sticky; top: calc(var(--bar) + 32px); height: fit-content; }
+.versions ol { display: grid; gap: 2px; justify-items: start; margin-left: -12px; }
+.versions a { display: block; padding: 7px 12px; border-radius: 8px; color: var(--faint); font-size: 16px; font-weight: 500; line-height: 22px; font-variant-numeric: tabular-nums; transition: background 160ms, color 160ms; }
+.versions a[aria-current] { background: var(--pill); color: var(--text); }
+@media (hover: hover) { .versions a:hover { color: var(--text); } .versions a:hover:not([aria-current]) { background: var(--track); } }
+
+/* A row under the header that scrolls sideways. */
+@media (max-width: 899px) {
+  .versions { top: var(--bar); z-index: 1; margin-inline: calc(-1 * var(--gutter)); background: var(--page); box-shadow: 0 1px var(--line); }
+  .versions ol { position: relative; display: flex; gap: 4px; margin: 0; padding: 8px calc(var(--gutter) - 12px); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .versions a { padding: 9px 12px; }
+}
+@media (max-width: 899px) and (prefers-reduced-motion: no-preference) { .versions ol { scroll-behavior: smooth; } }

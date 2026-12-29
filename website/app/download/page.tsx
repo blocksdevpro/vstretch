@@ -1,56 +1,34 @@
-import type { Metadata } from "next";
-import { Brand } from "@/components/brand";
-import { repository } from "@/lib/site";
+import { Page } from "@/components/page";
+import { SendToPc } from "@/components/send-to-pc";
+import { Setup } from "@/components/setup";
+import { StartDownload } from "@/components/start-download";
+import { pageMetadata } from "@/lib/metadata";
 import { getLatestRelease } from "@/lib/release";
+import { downloadEndpoint, repository } from "@/lib/site";
+import button from "@/components/button.module.css";
+import page from "@/components/page.module.css";
+import section from "@/components/section.module.css";
+import s from "@/components/setup.module.css";
 
-export const metadata: Metadata = {
-  title: "Download · vstretch",
-  description: "Download the latest vstretch release for Windows 10/11 x64.",
-};
+export const metadata = pageMetadata(downloadEndpoint, "Download · vstretch", "Download the latest release of vstretch for Windows 10 and 11. Free and open source.");
 
 export default async function Download() {
   const release = await getLatestRelease();
+  // Pinned to the release whose checksum is on this page.
   const target = release?.downloadUrl ?? `${repository}/releases/latest/download/vstretch.exe`;
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-[1040px] flex-col px-[17px] min-[380px]:px-[23px] md:px-10">
-      <header className="flex min-h-[83px] items-center justify-between gap-5 md:min-h-[100px]">
-        <Brand />
-        <nav aria-label="Main navigation" className="flex items-center gap-[18px] text-sm font-medium text-[#595e58] md:gap-7">
-          <a href="/" className="hover:text-primary">Home</a>
-          <a href="/changelog" className="hover:text-primary">Changelog</a>
-        </nav>
-      </header>
-
-      <main id="main" className="mx-auto w-full max-w-[60ch] pb-[47px] pt-[31px] text-center md:pt-[47px]">
-        <h1 className="mb-3 text-[clamp(1.65rem,3vw,2rem)] font-medium leading-[1.3] tracking-[-0.035em]">Starting your download.</h1>
-        <p className="mb-2 text-base leading-relaxed text-muted-foreground">
-          {release ? `${release.version} · ${release.size} · Windows 10/11 x64` : "Latest release · Windows 10/11 x64"}
-        </p>
-        <p className="mb-7 text-base leading-relaxed text-muted-foreground">If it doesn&apos;t start, use the button below.</p>
-        <p>
-          <a
-            href={target}
-            className="inline-flex min-h-[46px] items-center rounded-full bg-primary px-5 py-3 text-sm font-semibold text-white shadow-[0_3px_0_#8e472f12] transition-transform hover:-translate-y-0.5 hover:bg-[#aa4633]"
-          >
-            Download vstretch.exe
-          </a>
-        </p>
-        <p className="mt-7 text-xs text-muted-foreground">
-          <a href="/" className="hover:text-primary">Back home</a>
-          {" · "}
-          <a href="/changelog" className="hover:text-primary">Changelog</a>
-        </p>
-        {/* Same-domain endpoint: /download redirects to the pinned release asset below. */}
-        <p data-download-target className="hidden">{target}</p>
-      </main>
-
-      <footer className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t py-7 text-xs text-muted-foreground">
-        <Brand footer />
-        <p>Not affiliated with Riot Games or Valve.</p>
-      </footer>
-
-      <script dangerouslySetInnerHTML={{ __html: `setTimeout(function(){location.replace(${JSON.stringify(target)})},600)` }} />
-    </div>
+    <Page>
+      <Setup release={release} heading="h2">
+        <h1 className={page.title}>Download vstretch</h1>
+        <p className={section.lead}><StartDownload url={target} /></p>
+        <div className={s.actions}>
+          <a href={target} className={`${button.button} ${button.primary} ${button.pc}`}>Download vstretch.exe</a>
+          <SendToPc className={`${button.button} ${button.primary} ${button.phone}`} />
+        </div>
+        <p className={s.facts}>{release ? `Version ${release.version.slice(1)}, ${release.size}, ` : "Latest release, "}for Windows 10 and 11, 64-bit</p>
+        <noscript><meta httpEquiv="refresh" content={`1;url=${target}`} /></noscript>
+      </Setup>
+    </Page>
   );
 }

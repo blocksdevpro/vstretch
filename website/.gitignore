@@ -6,3 +6,8 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 .env*
+
+# Scene source files and renders, rebuilt with scripts/scene
+/scripts/scene/assets/
+/scripts/scene/*.exr
+__pycache__/

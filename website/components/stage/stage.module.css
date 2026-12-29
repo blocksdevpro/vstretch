@@ -1,0 +1,239 @@
+/* One picture, always exactly as tall as the stage. --h is that height, and
+   everything that has to sit on the picture is placed in parts of it. */
+.stage {
+  --move: 420ms var(--glide);      /* the panel, the switch on it and the view behind it, closing */
+  --hero: max(100svh, 640px);
+  container-type: inline-size;
+  position: relative;
+  height: var(--hero);
+  overflow: clip;
+  background: var(--page);
+  color: var(--text);
+}
+.inner {
+  --aim-x: 54cqw;     /* the crosshair: a little right of the middle, so the words have room */
+  --tall: max(var(--hero), 42.5cqw);
+  --ratio: 2.96;      /* picture width over height */
+  --before: 1.272;    /* heights of picture left of the opponent's eyes */
+  --eyes: 0.398;      /* where those are from the top */
+  --lean: 0.008;      /* how far the body's middle is right of them */
+  --feet: 0.757;      /* where the opponent stands */
+  --body: 0.1557;     /* how wide they are */
+  --mid: var(--aim-x);
+  --h: var(--tall);
+  --left: calc(var(--h) * var(--before));
+  --top: calc((var(--hero) - var(--h)) / 2);
+  --aim-y: calc(var(--top) + var(--h) * var(--eyes));
+  --follow: calc(max((var(--dock) + var(--slide)) / 2, 100cqw - var(--h) * 1.67) - var(--mid));
+  --gutter: max(clamp(20px, 3.4cqw, 64px), (100cqw - 2048px) / 2);
+  /* What the arch leaves free beside it, at the widest stretch in the list. */
+  --words: min(760px, var(--mid) - var(--h) * 0.3 - var(--gutter));
+  --title: min(3.85cqw, 80px, var(--words) / 8.2, 7.4svh);
+  --slide: 0px;
+  --pan: 0px;
+  position: absolute;
+  inset: 0;
+}
+
+/* On whole pixels, or the picture hops by a part of one when it comes to rest. */
+@supports (left: round(1px, 1px)) {
+  .inner {
+    --mid: round(var(--aim-x), 1px);
+    --h: round(up, var(--tall), 1px);
+    --left: round(calc(var(--h) * var(--before)), 1px);
+    --top: round(calc((var(--hero) - var(--h)) / 2), 1px);
+    --aim-y: round(calc(var(--top) + var(--h) * var(--eyes)), 1px);
+    --follow: round(calc(max((var(--dock) + var(--slide)) / 2, 100cqw - var(--h) * 1.67) - var(--mid)), 1px);
+  }
+}
+
+/* Scene. It is stretched from the opponent's eyes, so they stay under the crosshair. */
+.scene {
+  position: absolute;
+  top: var(--top);
+  left: calc(var(--mid) - var(--left));
+  width: calc(var(--h) * var(--ratio));
+  height: var(--h);
+  transform-origin: var(--left) 50%;
+  translate: var(--pan);
+  scale: var(--stretch) 1;
+  transition: scale 900ms var(--glide), translate var(--move);
+}
+.scene img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; }
+/* Wider with the picture, as in the game, but around its own middle, which stays on the same whole pixel. */
+.crosshair {
+  position: absolute;
+  top: var(--aim-y);
+  left: var(--mid);
+  width: 18px;
+  height: 18px;
+  margin: -9px;
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 2;
+  translate: var(--pan);
+  scale: var(--stretch) 1;
+  transition: scale 900ms var(--glide), translate var(--move);
+  pointer-events: none;
+}
+.crosshair :first-child { stroke: rgb(0 0 0 / 0.6); stroke-width: 4; }
+
+/* Words */
+.words {
+  position: absolute;
+  top: clamp(80px, 15svh - 16px, 168px);
+  left: var(--gutter);
+  width: var(--words);
+  transition: opacity 240ms var(--glide) 160ms, visibility 0s;
+}
+.stage[data-open="true"] .words { opacity: 0; visibility: hidden; transition: opacity 160ms var(--glide), visibility 0s 160ms; }
+
+/* There is more below. */
+.more { position: absolute; right: var(--gutter); bottom: 40px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 14px; border-radius: 10px; background: var(--frame); box-shadow: 0 0 0 1px var(--outline); font-size: 15px; font-weight: 500; transition: background 160ms, opacity 240ms 160ms, visibility 0s; }
+.more svg { width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: translate 240ms var(--glide); }
+.stage[data-open="true"] .more { opacity: 0; visibility: hidden; transition: opacity 100ms, visibility 0s 100ms; }
+
+/* The measure: the thin line is how wide the target was, the orange one how wide it looks now. */
+.measure {
+  position: absolute;
+  --shift: calc(var(--h) * var(--lean) * (var(--stretch) - 1)); /* the body moves a little, the eyes don't */
+  top: calc(var(--top) + var(--h) * var(--feet) + 16px);
+  left: calc(var(--mid) + var(--h) * (var(--lean) - var(--body) / 2));
+  width: calc(var(--h) * var(--body));
+  height: 9px;
+  translate: var(--pan);
+  transition: translate var(--move);
+}
+.measure > span { position: absolute; }
+.normal { inset: 0; translate: var(--shift); border: solid var(--text); border-width: 0 1px; }
+.normal::before { content: ""; position: absolute; inset: 4px 0 auto; height: 1px; background: var(--text); }
+.wider { top: 3.5px; height: 2px; background: var(--signal); translate: var(--shift); scale: var(--stretch) 1; }
+.wider { inset-inline: 0; }
+.outer { top: -1px; left: 50%; width: 2px; height: 11px; margin-left: -1px; background: var(--signal); }
+.stage[data-stretched="false"] :is(.wider, .outer) { opacity: 0; }
+.outer:nth-child(2) { translate: calc(var(--shift) + var(--h) * var(--body) * var(--stretch) / -2 + 1px); }
+.outer:nth-child(3) { translate: calc(var(--shift) + var(--h) * var(--body) * var(--stretch) / 2 - 1px); }
+.normal { transition: translate 900ms var(--glide); }
+.wider, .outer { transition: scale 900ms var(--glide), translate 900ms var(--glide), opacity 160ms; }
+.stage[data-stretched="false"] :is(.wider, .outer) { transition-delay: 0s, 0s, 300ms; }
+.reading { top: 18px; left: 50%; translate: -50%; padding: 3px 9px; border-radius: 6px; background: var(--frame); font-size: 14px; line-height: 20px; white-space: nowrap; text-align: center; }
+
+/* What there is to try: the app's switch, its keys, and the way into the app.
+   Bar and window share one panel, whose lower left corner stays where it is. */
+.stage[data-open="true"] { --move: 520ms var(--glide); }
+.inner { --dock: calc(var(--mid) - 273px); }
+.stage[data-open="true"] .inner {
+  --slide: min(0px, 100cqw - 804px - var(--dock));
+  --pan: var(--follow);
+}
+.dock {
+  position: absolute;
+  bottom: 24px;
+  left: var(--dock);
+  display: flex;
+  padding: 6px;
+  translate: var(--slide);
+  transition: translate var(--move);
+}
+.panel {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  background: var(--frame);
+  box-shadow: 0 0 0 1px var(--outline), 0 24px 64px -24px var(--shade);
+  contain: strict;
+  transition: width var(--move), height var(--move), border-radius var(--move);
+}
+.stage[data-open="true"] .panel { width: 780px; height: 492px; border-radius: 8px; }
+
+.dock > button { position: relative; display: flex; align-items: center; height: 60px; border-radius: 10px; font-size: 16px; font-weight: 500; line-height: 22px; text-align: left; cursor: pointer; }
+.dock > button:focus-visible { outline: none; }
+.dock > button:focus-visible::after { content: ""; position: absolute; inset: 0; border-radius: 10px; box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* Label, status and switch end up exactly where the window has them, at the app's sizes. */
+.flip { gap: 24px; padding: 0 82px 0 14px; clip-path: inset(0 0 0 0 round 10px); transition: clip-path var(--move), background 160ms; }
+.what { min-width: 174px; }
+.what > * { display: block; transform-origin: 0 50%; transform: translateX(0) scale(1); transition: transform var(--move); }
+.what b { font-weight: 500; }
+.what > :last-child { color: var(--faint); font-size: 14px; font-weight: 400; line-height: 20px; white-space: nowrap; }
+/* As wide as the button, so that moving it by its own width takes the switch from the right end to the left one. */
+.carrier { position: absolute; inset: 0; translate: 0 0; transition: translate var(--move); pointer-events: none; }
+.toggle { position: absolute; top: calc(50% - 13px); right: 14px; scale: 1; transition: scale var(--move); }
+.stage[data-open="true"] .flip { clip-path: inset(0 calc(100% - 204px) 0 0 round 10px); }
+.stage[data-open="true"] .flip::after { right: calc(100% - 204px); }
+.stage[data-open="true"] .what b { transform: translateX(-4px) scale(0.8656); }
+.stage[data-open="true"] .what > :last-child { transform: translateX(-4px) scale(0.948); }
+.stage[data-open="true"] .carrier { translate: calc(-100% + 213px) -10px; }
+.stage[data-open="true"] .toggle { scale: 0.771; }
+
+.keys { display: flex; gap: 4px; transition: opacity 180ms 160ms; }
+.keys kbd { min-width: 26px; padding: 0 7px; border-radius: 6px; background: var(--track); color: var(--muted); font: 500 13px/26px var(--font-inter), sans-serif; text-align: center; }
+.keys[data-off="true"] { opacity: 0.35; }
+.settings { gap: 10px; margin-left: 13px; padding: 0 18px 0 16px; transition: opacity 180ms 160ms, background 160ms; }
+.settings::before { content: ""; position: absolute; inset: 10px auto 10px -7px; width: 1px; background: var(--outline); }
+.settings svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+.stage[data-open="true"] .keys { opacity: 0; transition: opacity 80ms; }
+.stage[data-open="true"] .settings { opacity: 0; visibility: hidden; transition: opacity 80ms, visibility 0s 80ms; }
+
+/* The rest of the window arrives on the panel once there is room for it. */
+.window {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  visibility: hidden;
+  clip-path: inset(420px 233px 0 0 round 16px);
+  pointer-events: none;
+  transition: clip-path var(--move), opacity 120ms, visibility 0s 120ms;
+}
+.stage[data-open="true"] .window { opacity: 1; visibility: visible; clip-path: inset(0 0 0 0 round 8px); transition: clip-path var(--move), opacity 240ms 130ms, visibility 0s; }
+
+/* No ring after a click: see stage.tsx. */
+.stage[data-pointer] :is(:focus-visible, :has(:focus-visible)) { outline: none; }
+.stage[data-pointer] .dock > button:focus-visible::after { content: none; }
+
+/* Upright screens, and those too small for words beside the arch: they sit above it, in the middle. */
+@media (max-aspect-ratio: 5/4), (max-width: 799px) {
+  .stage { --hero: max(100svh, 700px); }
+  .inner { --aim-x: 50cqw; --tall: max(var(--hero), 81cqw); --ratio: 1.25; --before: 0.6195; --eyes: 0.566; --lean: 0.0055; --feet: 0.8047; --body: 0.103; --title: clamp(33px, min(9.2cqw, 7svh), 68px); }
+  .words { top: clamp(76px, 8.5svh, 150px); left: var(--gutter); right: var(--gutter); width: auto; text-align: center; }
+  .measure { margin-top: -5px; }
+  .reading { top: 14px; }
+  .dock { bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+@media (max-aspect-ratio: 7/10) {
+  .stage { --hero: max(100svh, 704px); }
+  .inner { --ratio: 0.75; --before: 0.3695; }
+  .words { top: clamp(68px, 14svh - 34px, 150px); }
+  .dock > button { height: 52px; }
+}
+/* The opponent is further away here. */
+@media (max-aspect-ratio: 5/4) and (max-height: 999px), (max-width: 799px) and (max-height: 999px) {
+  .crosshair { width: 14px; height: 14px; margin: -7px; }
+}
+/* Low windows: everything under the opponent moves closer together. */
+@media (min-width: 800px) and (max-height: 719px) and (min-aspect-ratio: 5/4) {
+  .measure { margin-top: -6px; }
+  .reading { top: 14px; }
+  .dock { bottom: 14px; }
+}
+/* The window needs 780 px beside the opponent. Without that much room the switch stands alone. */
+@media (max-width: 1099px), (max-aspect-ratio: 5/4) {
+  .dock { left: calc(2 * var(--mid) - 100cqw); right: 0; width: fit-content; margin-inline: auto; }
+  .dock > .settings, .window, .more { display: none; }
+}
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .keys { display: none; }
+  .inner { --dock: calc(var(--mid) - 210px); }
+}
+@media (hover: hover) {
+  .stage[data-open="false"] .dock > button:hover { background: var(--track); }
+  .more:hover { background: color-mix(in srgb, var(--frame), var(--text) 8%); }
+  .more:hover svg { translate: 0 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage *, .stage *::before { transition: none !important; }
+}

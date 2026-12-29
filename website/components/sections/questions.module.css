@@ -1,0 +1,8 @@
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 6vw, 128px); }
+.heading { position: sticky; top: calc(var(--bar) + 40px); height: fit-content; }
+.list > * { border-bottom: 1px solid var(--line); }
+.list > :first-child { border-top: 1px solid var(--line); }
+@media (max-width: 899px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .heading { position: static; }
+}

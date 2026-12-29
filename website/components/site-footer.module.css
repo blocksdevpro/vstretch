@@ -1,0 +1,12 @@
+.footer { width: calc(100% - 2 * var(--gutter)); margin-inline: auto; padding-block: 40px 44px; border-top: 1px solid var(--line); font-size: 15px; line-height: 20px; }
+.top, .bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 32px; }
+.bottom { margin-top: 36px; color: var(--faint); font-size: 14px; }
+.home { padding: 8px 0; }
+.links { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -10px; }
+.links a { padding: 10px; border-radius: 8px; font-weight: 500; transition: background 160ms; }
+.right { display: flex; flex-wrap: wrap; gap: 8px 24px; font-variant-numeric: tabular-nums; }
+.right a { color: var(--text); }
+@media (hover: hover) {
+  .links a:hover { background: var(--track); }
+  .right a:hover { text-decoration: underline; text-underline-offset: 0.22em; }
+}

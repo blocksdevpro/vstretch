@@ -1,0 +1,4 @@
+.icon { width: 1.6em; height: 1em; flex: none; overflow: visible; }
+.icon path { fill: var(--text); transform: scaleX(0.75); transform-origin: 50% 0; transition: transform 500ms var(--glide), fill 260ms var(--glide); }
+.icon[data-stretched="true"] path { fill: var(--signal); transform: none; }
+@media (prefers-reduced-motion: reduce) { .icon path { transition: none; } }

@@ -1,0 +1,20 @@
+.columns { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 5fr); gap: clamp(32px, 5vw, 96px); margin-top: clamp(40px, 5vw, 88px); }
+.release { scroll-margin-top: 8px; padding-bottom: clamp(56px, 5vw, 88px); }
+.release:last-child { padding-bottom: 0; }
+.release header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.release h2 { font-size: clamp(28px, 2.4vw, 40px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.release header p { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-left: auto; color: var(--faint); font-size: 15px; line-height: 24px; }
+.release header a { color: var(--text); }
+.intro { max-width: 42em; padding-top: 24px; font-size: 18px; line-height: 1.55; text-wrap: pretty; }
+.group { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 5fr); gap: 8px 24px; padding-top: 24px; }
+.group h3 { font-size: 17px; font-weight: 500; line-height: 1.6; }
+.group li { max-width: 46em; color: var(--muted); font-size: 17px; line-height: 1.6; overflow-wrap: break-word; text-wrap: pretty; }
+.group li + li { margin-top: 12px; }
+.group code { color: var(--text); overflow-wrap: anywhere; }
+.group strong { color: var(--text); font-weight: 500; }
+@media (max-width: 899px) {
+  .columns { display: block; margin-top: 24px; }
+  .release { scroll-margin-top: 48px; padding-top: 32px; }
+  .release header p { width: 100%; margin-left: 0; justify-content: space-between; }
+}
+@media (max-width: 599px) { .group { grid-template-columns: minmax(0, 1fr); } .group li, .group h3 { font-size: 16px; } }

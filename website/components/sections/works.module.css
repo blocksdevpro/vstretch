@@ -1,0 +1,63 @@
+.columns { display: grid; grid-template-columns: minmax(min(300px, 42%), 4fr) minmax(0, 9fr); gap: clamp(40px, 6vw, 128px); }
+.steps { grid-area: 1 / 1; padding-block: 4svh 10svh; }
+.steps li { display: flex; flex-direction: column; justify-content: center; min-height: 74svh; }
+.steps h3 { max-width: 17em; color: var(--faint); font-size: clamp(22px, 1.9vw, 32px); font-weight: 600; letter-spacing: -0.022em; line-height: 1.18; text-wrap: balance; transition: color 320ms var(--glide); }
+.steps p { max-width: 26em; margin-top: 12px; color: var(--faint); font-size: clamp(16px, 1.2vw, 19px); line-height: 1.5; text-wrap: pretty; transition: color 320ms var(--glide); }
+.steps li[data-now="true"] h3 { color: var(--text); }
+.steps li[data-now="true"] p { color: var(--muted); }
+
+/* The screen keeps its place while the steps go by. */
+.stick { --wide: min(100%, (100svh - var(--bar) - 150px) * 16 / 9); grid-area: 1 / 2; position: sticky; top: var(--bar); display: flex; flex-direction: column; align-items: center; justify-content: center; height: calc(100svh - var(--bar)); }
+.monitor { width: var(--wide); padding: 9px; border-radius: 16px; background: #0c0a09; box-shadow: 0 0 0 1px var(--outline), 0 40px 100px -40px var(--shade); }
+.screen { container-type: size; position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--frame); contain: strict; }
+.screen > picture, .screen > picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* The desktop */
+.paper { position: absolute; top: 15cqh; left: 13cqw; width: 42cqw; height: 56cqh; padding: 9cqh 3cqw 0; border-radius: 1cqw; background: var(--page); box-shadow: 0 0 0 1px var(--outline), 0 3cqh 7cqh -3cqh var(--shade); }
+.paper i { display: block; height: 1.7cqh; margin-bottom: 2.4cqh; border-radius: 1cqh; background: var(--track); }
+.paper i:nth-child(1) { width: 42%; height: 3cqh; background: var(--hover); }
+.paper i:nth-child(2) { width: 78%; }
+.paper i:nth-child(5) { width: 90%; }
+.paper i:last-child { width: 58%; }
+.paper b { display: block; height: 16cqh; margin-bottom: 3cqh; border-radius: 0.6cqw; background: var(--track); }
+.taskbar { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: max(7cqh, 18px); padding: 0 1.2cqw; background: color-mix(in srgb, var(--frame) 86%, transparent); }
+.apps { grid-column: 2; display: flex; gap: 1.1cqw; }
+.apps i { display: grid; place-items: center; width: max(3.6cqh, 10px); aspect-ratio: 1; border-radius: 22%; background: var(--off); }
+.apps i[data-game] { background: var(--accent); }
+.apps svg { width: 70%; fill: none; stroke: var(--on-accent); stroke-width: 1.6; }
+.tray { justify-self: end; display: flex; align-items: center; gap: 1cqw; font-size: max(2.3cqh, 8px); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.tray > svg:first-child { width: 1.3em; fill: none; stroke: var(--muted); stroke-width: 1.4; }
+
+/* The game grows out of its button in the taskbar, then the screen stretches. Closing is the way back. */
+.game { position: absolute; inset: 0; background: #000; clip-path: inset(94cqh 49cqw 2cqh 49cqw round 8px); opacity: 0; visibility: hidden; transition: clip-path 420ms var(--glide), opacity 160ms 260ms, visibility 0s 420ms; }
+.monitor[data-playing="true"] .game { clip-path: inset(0 round 0px); opacity: 1; visibility: visible; transition: clip-path 620ms var(--glide), opacity 120ms, visibility 0s; }
+.scene { --tall: 100cqh; --eyes-x: 1.272; --eyes-y: 0.398; --ratio: 2.96; position: absolute; top: calc(39.8cqh - var(--tall) * var(--eyes-y)); left: calc(50cqw - var(--tall) * var(--eyes-x)); width: calc(var(--tall) * var(--ratio)); height: var(--tall); transform-origin: calc(var(--tall) * var(--eyes-x)) 50%; scale: var(--s) 1; transition: scale 0s 420ms; }
+.scene img { width: 100%; height: 100%; max-width: none; object-fit: cover; }
+.crosshair { position: absolute; top: 39.8cqh; left: 50cqw; width: 18px; height: 18px; margin: -9px; fill: none; stroke: var(--signal); stroke-width: 2; scale: var(--s) 1; transition: scale 0s 420ms; }
+.crosshair :first-child { stroke: rgb(0 0 0 / 0.6); stroke-width: 4; }
+.monitor[data-playing="true"] :is(.scene, .crosshair) { transition: scale 900ms var(--glide) 520ms; }
+
+.status { display: flex; align-items: center; gap: 10px; margin-top: 22px; padding: 6px 14px 6px 12px; border-radius: 9px; background: var(--track); font-size: 15px; font-weight: 500; line-height: 22px; font-variant-numeric: tabular-nums; }
+.status > svg { font-size: 12px; }
+
+@media (max-aspect-ratio: 5/4), (max-width: 799px) { .scene { --tall: 155cqh; --eyes-x: 0.6195; --eyes-y: 0.566; --ratio: 1.25; } }
+@media (max-aspect-ratio: 7/10) { .scene { --tall: 242cqh; --eyes-x: 0.3695; --ratio: 0.75; } }
+
+/* Narrow: the screen on top, the steps go by under it. A phone on its side has no height for that. */
+@media (max-width: 599px), (max-width: 899px) and (min-height: 700px), (max-aspect-ratio: 1/1) {
+  .columns { display: block; margin-top: 12px; }
+  .stick { --wide: min(100%, 46svh * 16 / 9); top: var(--bar); z-index: 1; height: auto; margin-inline: calc(-1 * var(--gutter)); padding: 14px var(--gutter) 16px; background: var(--page); }
+  .stick::after { content: ""; position: absolute; inset: 100% 0 auto; height: 32px; background: linear-gradient(var(--page), transparent); pointer-events: none; }
+  .steps { padding-block: 0; }
+  .steps li { justify-content: center; min-height: 58svh; }
+  .steps li:last-child { min-height: 44svh; }
+}
+@media (max-width: 599px) {
+  .monitor { padding: 5px; border-radius: 11px; }
+  .screen { border-radius: 6px; }
+  .crosshair { width: 12px; height: 12px; margin: -6px; }
+  .status { margin-top: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitor :is(.game, .scene, .crosshair), .steps :is(h3, p) { transition: none !important; }
+}
