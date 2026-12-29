@@ -1,0 +1,15 @@
+[package]
+name = "vstretch-ui"
+description = "vstretch's look: colors, type, motion and controls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+
+[dev-dependencies]
+gpui_platform.workspace = true

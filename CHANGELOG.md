@@ -5,7 +5,49 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - Unreleased
+
+vstretch has a real window now. Your settings from 1.x are kept.
+
+### Added
+
+- A settings window with five pages: Presets, Display, Games, Hotkeys and General. It follows the Windows light or dark mode, and it only exists while it is open
+- A Stretch switch in the window, with a line that says what your screen shows right now, including the game it is stretched for
+- Rest the pointer on a page, the Stretch switch or a window button to see what it does and its keys
+- Presets grouped by shape, with how much wider each one looks on your monitor
+- Custom sizes. vstretch checks that your monitor offers the size, and remembers it
+- Add sizes your monitor doesn't offer, such as 1800 × 1440, without opening NVIDIA Control Panel. vstretch shows the size, asks if you want to keep it, and goes back by itself if you don't answer within 15 seconds. NVIDIA only for now
+- Change the hotkey by pressing the new keys in the window
+- Set the native resolution, its refresh rate and the stretched refresh rate from a list of what your monitor offers
+- Copy details for a bug report from the General page
+- Read the licenses of vstretch and the software in it from the General page
+- Anonymous usage data, to see what works on which hardware and what to fix first. It is on by default, and you can turn it off on the General page. The README lists everything that is sent
+- A tray icon that turns wide and orange while the screen is stretched
+- The installer opens vstretch after a first installation. Use `-NoLaunch` to skip that
+
+### Changed
+
+- Left-clicking the tray icon opens the window. Right-clicking it opens a short menu to stretch or go native, open Settings, or quit
+- Opening vstretch while it is already running opens its window
+- Quitting goes native, also after you stretched by hand
+- Sizes your monitor doesn't offer are listed at the end of the Presets page, with a way to add them
+- Updates are installed from the General page or the tray menu. They now use Windows' own networking, with its proxy settings, which also makes the app smaller
+- Switching starts sooner, because the list of modes is only read again when the monitor may have changed
+- Building from source needs Rust 1.100. The source is now split into `crates/core`, `crates/ui`, `crates/settings` and the app itself
+
+### Removed
+
+- The terminal interface
+- All commands: `--tui`, `--auto`, `--diagnose`, `--update`, `--check-update`, `--version` and `--help`. The window and the hotkey do all of that now. Old shortcuts that still use one open the window
+
+### Fixed
+
+- A preset your monitor refuses is no longer saved. The old one stays
+- Going native after a stretch with a lower refresh rate brings back the full rate of your monitor
+- vstretch says so when the graphics driver leaves black bars around a stretch
+- Changing the preset during a game no longer stops vstretch from going native when the game closes
+- A broken recovery file no longer stops vstretch from starting
+- The installer keeps variables such as `%USERPROFILE%` in your `PATH` as they are, and tells you when another copy of vstretch is still running
 
 ## [1.4.1] - 2026-12-10
 
@@ -129,7 +171,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vstretch --auto` quiet toggle for hotkeys
 - Popular stretch presets and first-run config under `%APPDATA%\vstretch\config.toml`
 
-[Unreleased]: https://github.com/blocksdevpro/vstretch/compare/v1.4.1...develop
+[2.0.0]: https://github.com/blocksdevpro/vstretch/compare/v1.4.1...develop
 [1.4.1]: https://github.com/blocksdevpro/vstretch/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/blocksdevpro/vstretch/compare/v1.3.3...v1.4.0
 [1.3.3]: https://github.com/blocksdevpro/vstretch/compare/v1.3.2...v1.3.3
