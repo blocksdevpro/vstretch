@@ -16,7 +16,7 @@ const STEPS = [
 
 /** A screen that plays an evening while the visitor scrolls: desktop, game, desktop. */
 export function Works({ picture, wallpaper }: { picture: ReactNode; wallpaper: ReactNode }) {
-  const { size } = useApp();
+  const { size, native } = useApp();
   const [step, setStep] = useState(0);
   const steps = useRef<HTMLOListElement>(null);
   const playing = step === 1;
@@ -37,7 +37,7 @@ export function Works({ picture, wallpaper }: { picture: ReactNode; wallpaper: R
         <h2 id="how-title" className={section.title}>It works by itself.</h2>
         <div className={s.columns}>
           <div className={s.stick} aria-hidden="true">
-            <div className={s.monitor} data-playing={playing} style={{ "--s": playing ? stretchOf(size).toFixed(4) : 1 } as CSSProperties}>
+            <div className={s.monitor} data-playing={playing} style={{ "--s": playing ? stretchOf(size, native).toFixed(4) : 1 } as CSSProperties}>
               <div className={s.screen}>
                 {wallpaper}
                 <div className={s.paper}><i /><i /><b /><i /><i /><i /></div>

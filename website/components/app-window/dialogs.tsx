@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { label, verdict, type Size } from "@/lib/display";
 import { repository } from "@/lib/site";
 import type { Vstretch } from "@/components/stage/use-vstretch";
 import { Button, cx } from "./controls";
 import s from "./app-window.module.css";
 
-/** Esc and a click beside it dismiss it. The focus goes to what asks for it, or to the dialog. */
+/** Esc and a click beside it dismiss it. The focus goes to what asks for it, or to the dialog, and Tab keeps it inside. */
 function Dialog({ title, wide, onDismiss, onSubmit, children }: { title: string; wide?: boolean; onDismiss: () => void; onSubmit: () => void; children: ReactNode }) {
   const id = useId();
   const dialog = useRef<HTMLFormElement>(null);
@@ -17,6 +17,16 @@ function Dialog({ title, wide, onDismiss, onSubmit, children }: { title: string;
     first?.focus({ preventScroll: true });
     if (first instanceof HTMLInputElement) first.select();
   }, []);
+
+  /** From the last stop to the first one, and back. */
+  const goRound = (event: KeyboardEvent) => {
+    const stops = [...dialog.current!.querySelectorAll<HTMLElement>("input, button:enabled, a, [tabindex='0']")];
+    const now = document.activeElement as HTMLElement;
+    const next = event.shiftKey ? (now === stops[0] || !stops.includes(now)) && stops.at(-1) : now === stops.at(-1) && stops[0];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
 
   return (
     <div className={s.scrim} onPointerDown={(event) => event.target === event.currentTarget && onDismiss()}>
@@ -28,6 +38,7 @@ function Dialog({ title, wide, onDismiss, onSubmit, children }: { title: string;
         tabIndex={-1}
         className={cx(s.dialog, wide && s.wide)}
         onKeyDown={(event) => {
+          if (event.key === "Tab") return goRound(event);
           if (event.key !== "Escape") return;
           event.stopPropagation();
           onDismiss();
@@ -48,7 +59,7 @@ export function CustomDialog({ app, onUse, onClose }: { app: Vstretch; onUse: (s
   const [width, setWidth] = useState(String(app.custom?.[0] ?? 1280));
   const [height, setHeight] = useState(String(app.custom?.[1] ?? 768));
   const { size, text, add } = verdict(Number(width), Number(height), app);
-  const digits = (value: string) => value.replace(/\D/g, "").slice(0, 5);
+  const digits = (value: string) => value.replace(/\D/g, "").slice(0, 4);
   return (
     <Dialog title="Custom resolution" onDismiss={onClose} onSubmit={() => size && onUse(size, add)}>
       <div className={s.fields}>

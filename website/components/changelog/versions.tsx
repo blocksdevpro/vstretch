@@ -9,13 +9,17 @@ export function Versions({ versions }: { versions: string[] }) {
   const [current, setCurrent] = useState(versions[0]);
   const list = useRef<HTMLOListElement>(null);
 
-  // The release that crosses a line in the upper part of the window. At the very end, the last one.
+  // The last release that started above a line in the upper part of the window. At the very end, the last of all.
   useEffect(() => {
-    const watch = new IntersectionObserver((entries) => {
-      for (const entry of entries) if (entry.isIntersecting) setCurrent(entry.target.id.slice(1));
-    }, { rootMargin: "-28% 0px -72% 0px" });
-    for (const version of versions) watch.observe(document.getElementById(`v${version}`)!);
-    return () => watch.disconnect();
+    const look = () => {
+      const { scrollHeight } = document.documentElement;
+      const atEnd = window.innerHeight + window.scrollY >= scrollHeight - 2;
+      const started = versions.filter((version) => document.getElementById(`v${version}`)!.getBoundingClientRect().top <= window.innerHeight * 0.28);
+      setCurrent((atEnd ? versions : started).at(-1) ?? versions[0]);
+    };
+    look();
+    window.addEventListener("scroll", look, { passive: true });
+    return () => window.removeEventListener("scroll", look);
   }, [versions]);
 
   // On a phone the list is a row that scrolls sideways, so the current one is brought into sight.

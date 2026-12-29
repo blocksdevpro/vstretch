@@ -53,26 +53,27 @@ export function AppWindow({ id, app, open, asking, onAsk, onClose, onPage, alone
     onAsk(true);
   };
   const tryOut = (size: Size) => {
-    app.add(size);
+    app.add(size, id);
     ask("keep");
   };
 
-  // The size on trial can go by itself, with the hotkey for one.
-  const { trial, answer } = app;
+  // The size on trial can go by itself: with the hotkey, or when the other window tries one.
+  const { answer } = app;
+  const trial = app.trial?.by === id ? app.trial.size : null;
   const over = asking && dialog === "keep" && !trial;
-  const left = !asking && dialog === "keep" && trial !== null;
+  const left = !asking && trial !== null;
   useEffect(() => {
     if (over) onAsk(false);
     if (left) answer(false);
   }, [over, left, onAsk, answer]);
 
-  // Back to the button that opened the dialog, or to the first one if that is gone.
+  // Back to the button that opened the dialog, or to the first one if that is gone. Not if the focus went on elsewhere.
   useEffect(() => {
     if (asking || !opener.current) return;
     const old = opener.current;
     opener.current = null;
     const back = sheet.current?.contains(old) ? (old as HTMLElement) : sheet.current?.querySelector("button");
-    if (open) back?.focus({ preventScroll: true });
+    if (open && document.activeElement === document.body) back?.focus({ preventScroll: true });
   }, [asking, open]);
 
   const go = (next: PageName) => {
@@ -122,7 +123,7 @@ export function AppWindow({ id, app, open, asking, onAsk, onClose, onPage, alone
             {page === "display" && <Display app={app} />}
             {page === "games" && <Games app={app} />}
             {page === "hotkeys" && <Hotkeys app={app} />}
-            {page === "general" && <General onLicenses={() => ask("licenses")} />}
+            {page === "general" && <General app={app} onLicenses={() => ask("licenses")} />}
           </div>
         </div>
       </div>

@@ -21,6 +21,14 @@ export const viewport: Viewport = {
   ],
 };
 
+// Before the first paint, for button.module.css: a Windows tablet looks like a phone to the CSS.
+const markWindows = 'if (navigator.userAgent.includes("Windows")) document.documentElement.dataset.windows = ""';
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body className={inter.variable}>{children}<Analytics /></body></html>;
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: markWindows }} /></head>
+      <body className={inter.variable}>{children}<Analytics /></body>
+    </html>
+  );
 }

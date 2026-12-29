@@ -11,7 +11,7 @@ export const metadata = pageMetadata(privacyEndpoint, "Privacy · vstretch", "Wh
 const SENT = [
   { when: "Always, with everything below", what: "A random ID made on your PC, the time, the vstretch and Windows versions, the country and language set in Windows, your graphics card’s brand, and your native size and refresh rate" },
   { when: "vstretch is installed, updated, or running that day", what: "The version before, whether each setting is on or off, your stretch size and rate, and whether the hotkey is the default one" },
-  { when: "The screen stretches or goes native", what: "The size and rate, what caused it, how long switching took, and how long it stayed stretched" },
+  { when: "The screen stretches or goes native", what: "The size and rate, what caused it, for which of the two games, how long switching took, and how long it stayed stretched" },
   { when: "VALORANT or Counter-Strike 2 opens or closes", what: "Which of the two, for how long, and whether the screen was stretched" },
   { when: "You open the window or change a setting", what: "Which setting, and its new value. A hotkey is only sent as “default” or “custom”" },
   { when: "Something goes wrong", what: "Which message you saw, such as “Can’t use 1440 × 1080”, the version that couldn’t be installed, or the place in the source code where vstretch crashed and how long it had been running" },
@@ -62,7 +62,7 @@ export default function Privacy() {
           <h2 id="questions">Questions</h2>
           <div>
             <p><a className={section.link} href={`${repository}/issues`}>Ask on GitHub</a>. If something here changes, you will read it on this page.</p>
-            <p>Last changed on <time dateTime="2026-12-26">26 December 2026</time>.</p>
+            <p>Last changed on <time dateTime="2026-12-29">29 December 2026</time>.</p>
           </div>
         </section>
       </div>

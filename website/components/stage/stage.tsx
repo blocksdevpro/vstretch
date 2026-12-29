@@ -68,7 +68,7 @@ export function Stage({ picture, children }: { picture: ReactNode; children: Rea
       aria-labelledby="hero-title"
       data-stretched={app.stretched}
       data-open={open}
-      style={{ "--stretch": app.stretched ? stretchOf(app.shown).toFixed(4) : 1 } as CSSProperties}
+      style={{ "--stretch": app.stretched ? stretchOf(app.shown, app.native).toFixed(4) : 1 } as CSSProperties}
     >
       <div className={s.inner}>
         <div className={s.scene} aria-hidden="true">{picture}</div>
@@ -81,13 +81,13 @@ export function Stage({ picture, children }: { picture: ReactNode; children: Rea
           <span className={s.wider} />
           <span className={s.outer} /><span className={s.outer} />
           <span className={s.normal} />
-          <span className={s.reading}><FadeText text={app.stretched ? `${percentWider(app.shown)}% wider` : "Normal width"} /></span>
+          <span className={s.reading}><FadeText text={app.stretched ? `${percentWider(app.shown, app.native)}% wider` : "Normal width"} /></span>
         </div>
 
         <JumpLink href="#how" className={s.more} tabIndex={open ? -1 : undefined}>How it works<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4" /></svg></JumpLink>
 
         <p id="stretch-status" className="sr-only" aria-live={app.touched ? "polite" : "off"}>{app.status}</p>
-        <div className={s.dock} onKeyDown={(event) => event.key === "Escape" && open && !app.listening && close()}>
+        <div className={s.dock} onKeyDown={(event) => event.key === "Escape" && !event.ctrlKey && !event.altKey && open && !app.listening && close()}>
           <span className={s.panel} />
           <button
             type="button"

@@ -10,7 +10,7 @@ import s from "./setup.module.css";
 export function Setup({ release, heading: Heading, children }: { release: Release | null; heading: "h2" | "h3"; children: ReactNode }) {
   return (
     <div className={s.setup}>
-      <div className={s.get}>{children}</div>
+      <div>{children}</div>
       <div>
         <Heading className={s.heading}>Then</Heading>
         <ol className={s.steps}>

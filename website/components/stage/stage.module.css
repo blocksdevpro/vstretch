@@ -195,8 +195,8 @@
 .stage[data-pointer] :is(:focus-visible, :has(:focus-visible)) { outline: none; }
 .stage[data-pointer] .dock > button:focus-visible::after { content: none; }
 
-/* Upright screens: the words sit above the arch, in the middle. */
-@media (max-aspect-ratio: 5/4) {
+/* Upright screens, and those too small for words beside the arch: they sit above it, in the middle. */
+@media (max-aspect-ratio: 5/4), (max-width: 799px) {
   .stage { --hero: max(100svh, 700px); }
   .inner { --aim-x: 50cqw; --tall: max(var(--hero), 81cqw); --ratio: 1.25; --before: 0.6195; --eyes: 0.566; --lean: 0.0055; --feet: 0.8047; --body: 0.103; --title: clamp(33px, min(9.2cqw, 7svh), 68px); }
   .words { top: clamp(76px, 8.5svh, 150px); left: var(--gutter); right: var(--gutter); width: auto; text-align: center; }
@@ -211,11 +211,11 @@
   .dock > button { height: 52px; }
 }
 /* The opponent is further away here. */
-@media (max-aspect-ratio: 5/4) and (max-height: 999px) {
+@media (max-aspect-ratio: 5/4) and (max-height: 999px), (max-width: 799px) and (max-height: 999px) {
   .crosshair { width: 14px; height: 14px; margin: -7px; }
 }
 /* Low windows: everything under the opponent moves closer together. */
-@media (max-height: 719px) and (min-aspect-ratio: 5/4) {
+@media (min-width: 800px) and (max-height: 719px) and (min-aspect-ratio: 5/4) {
   .measure { margin-top: -6px; }
   .reading { top: 14px; }
   .dock { bottom: 14px; }

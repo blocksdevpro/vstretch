@@ -1,4 +1,4 @@
-.columns { display: grid; grid-template-columns: minmax(300px, 4fr) minmax(0, 9fr); gap: clamp(40px, 6vw, 128px); }
+.columns { display: grid; grid-template-columns: minmax(min(300px, 42%), 4fr) minmax(0, 9fr); gap: clamp(40px, 6vw, 128px); }
 .steps { grid-area: 1 / 1; padding-block: 4svh 10svh; }
 .steps li { display: flex; flex-direction: column; justify-content: center; min-height: 74svh; }
 .steps h3 { max-width: 17em; color: var(--faint); font-size: clamp(22px, 1.9vw, 32px); font-weight: 600; letter-spacing: -0.022em; line-height: 1.18; text-wrap: balance; transition: color 320ms var(--glide); }
@@ -40,11 +40,11 @@
 .status { display: flex; align-items: center; gap: 10px; margin-top: 22px; padding: 6px 14px 6px 12px; border-radius: 9px; background: var(--track); font-size: 15px; font-weight: 500; line-height: 22px; font-variant-numeric: tabular-nums; }
 .status > svg { font-size: 12px; }
 
-@media (max-aspect-ratio: 5/4) { .scene { --tall: 155cqh; --eyes-x: 0.6195; --eyes-y: 0.566; --ratio: 1.25; } }
+@media (max-aspect-ratio: 5/4), (max-width: 799px) { .scene { --tall: 155cqh; --eyes-x: 0.6195; --eyes-y: 0.566; --ratio: 1.25; } }
 @media (max-aspect-ratio: 7/10) { .scene { --tall: 242cqh; --eyes-x: 0.3695; --ratio: 0.75; } }
 
-/* Narrow: the screen on top, the steps go by under it. */
-@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+/* Narrow: the screen on top, the steps go by under it. A phone on its side has no height for that. */
+@media (max-width: 599px), (max-width: 899px) and (min-height: 700px), (max-aspect-ratio: 1/1) {
   .columns { display: block; margin-top: 12px; }
   .stick { --wide: min(100%, 46svh * 16 / 9); top: var(--bar); z-index: 1; height: auto; margin-inline: calc(-1 * var(--gutter)); padding: 14px var(--gutter) 16px; background: var(--page); }
   .stick::after { content: ""; position: absolute; inset: 100% 0 auto; height: 32px; background: linear-gradient(var(--page), transparent); pointer-events: none; }

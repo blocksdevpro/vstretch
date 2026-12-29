@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { NATIVE_SIZES, PANEL, id, label, presetList, rates, same, shape, type Size } from "@/lib/display";
+import { NATIVE_SIZES, PANEL, PANEL_RATE, id, label, presetList, rates, same, shape, type Size } from "@/lib/display";
 import { DEFAULT_HOTKEY, readHotkey, type Vstretch } from "@/components/stage/use-vstretch";
 import { Button, Link, PageTitle, Row, SectionLabel, Select, Switch, cx } from "./controls";
 import { Icon } from "./icons";
@@ -9,10 +9,17 @@ import s from "./app-window.module.css";
 
 const AUTOMATIC = "auto";
 const hertz = (rate: number) => `${rate}\u00a0Hz`;
-const rateOptions = (list: number[]): [string, string][] => [
-  [AUTOMATIC, `Automatic (${hertz(180)})`],
-  ...list.map((rate): [string, string] => [String(rate), hertz(rate)]),
-];
+/** `automatic` is the rate it comes to when none is picked. */
+function RateSelect({ name, value, offered, automatic, onChange }: { name: string; value: number | null; offered: number[]; automatic: number; onChange: (rate: number | null) => void }) {
+  return (
+    <Select
+      name={name}
+      value={value !== null && offered.includes(value) ? String(value) : AUTOMATIC}
+      options={[[AUTOMATIC, `Automatic (${hertz(automatic)})`], ...offered.map((rate): [string, string] => [String(rate), hertz(rate)])]}
+      onChange={(picked) => onChange(Number(picked) || null)}
+    />
+  );
+}
 
 export function Presets({ app, group, onCustom, onAdd }: { app: Vstretch; group: string; onCustom: () => void; onAdd: (size: Size) => void }) {
   const [more, setMore] = useState(false);
@@ -66,8 +73,7 @@ function bringIntoView(items: HTMLElement | null) {
 }
 
 export function Display({ app }: { app: Vstretch }) {
-  const [nativeRate, setNativeRate] = useState(AUTOMATIC);
-  const [stretchRate, setStretchRate] = useState(AUTOMATIC);
+  const { nativeRate, stretchedRate } = app.settings;
   const offered = rates(app.size);
   return (
     <>
@@ -78,16 +84,26 @@ export function Display({ app }: { app: Vstretch }) {
             name="Native resolution"
             value={app.native ? id(app.native) : AUTOMATIC}
             options={[[AUTOMATIC, `Automatic (${label(PANEL)})`], ...NATIVE_SIZES.map((size): [string, string] => [id(size), label(size)])]}
-            onChange={(value) => app.setNative(NATIVE_SIZES.find((size) => id(size) === value) ?? null)}
+            onChange={(value) => {
+              const native = NATIVE_SIZES.find((size) => id(size) === value) ?? null;
+              app.setNative(native);
+              if (!native) app.change({ nativeRate: null });
+            }}
           />
         </Row>
         {app.native && (
           <Row title="Native refresh rate">
-            <Select name="Native refresh rate" value={nativeRate} options={rateOptions(rates(app.native))} onChange={setNativeRate} />
+            <RateSelect name="Native refresh rate" value={nativeRate} offered={rates(app.native)} automatic={PANEL_RATE} onChange={(rate) => app.change({ nativeRate: rate })} />
           </Row>
         )}
         <Row title="Stretched refresh rate">
-          <Select name="Stretched refresh rate" value={offered.includes(Number(stretchRate)) ? stretchRate : AUTOMATIC} options={rateOptions(offered)} onChange={setStretchRate} />
+          <RateSelect
+            name="Stretched refresh rate"
+            value={stretchedRate}
+            offered={offered}
+            automatic={nativeRate && offered.includes(nativeRate) ? nativeRate : PANEL_RATE}
+            onChange={(rate) => app.change({ stretchedRate: rate })}
+          />
         </Row>
       </div>
     </>
@@ -95,7 +111,6 @@ export function Display({ app }: { app: Vstretch }) {
 }
 
 export function Games({ app }: { app: Vstretch }) {
-  const [altTab, setAltTab] = useState(false);
   return (
     <>
       <PageTitle>Games</PageTitle>
@@ -104,7 +119,7 @@ export function Games({ app }: { app: Vstretch }) {
           <Switch name="Stretch when a game opens" on={app.auto} onChange={app.setAuto} />
         </Row>
         <Row title="Go native on Alt+Tab" detail="Stretches again when you return to the game.">
-          <Switch name="Go native on Alt+Tab" on={altTab} onChange={setAltTab} disabled={!app.auto} />
+          <Switch name="Go native on Alt+Tab" on={app.settings.nativeOnAltTab} onChange={(on) => app.change({ nativeOnAltTab: on })} disabled={!app.auto} />
         </Row>
       </div>
       <SectionLabel>Games to stretch</SectionLabel>
@@ -123,13 +138,14 @@ export function Hotkeys({ app }: { app: Vstretch }) {
   useEffect(() => {
     if (!listening) return;
     const press = (event: KeyboardEvent) => {
-      if (event.key === "Tab") return setListening(false);
+      const { keys, hasModifier } = readHotkey(event);
+      // Tab still leaves, so nobody gets stuck here.
+      if (keys === "Tab" || keys === "Shift+Tab") return setListening(false);
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === "Escape") return setListening(false);
-      const { keys, hasModifier } = readHotkey(event);
-      if (!keys) return;
-      if (!hasModifier && !/^F\d/.test(keys)) return setNeedsModifier(true);
+      if (keys === "Esc") return setListening(false);
+      if (!keys || event.repeat) return;
+      if (!hasModifier) return setNeedsModifier(true);
       setHotkey(keys);
       setListening(false);
     };
@@ -166,18 +182,17 @@ export function Hotkeys({ app }: { app: Vstretch }) {
   );
 }
 
-export function General({ onLicenses }: { onLicenses: () => void }) {
-  const [startup, setStartup] = useState(true);
-  const [sharing, setSharing] = useState(true);
-  const [update, setUpdate] = useState("Not checked yet.");
+export function General({ app, onLicenses }: { app: Vstretch; onLicenses: () => void }) {
   const [copied, setCopied] = useState(false);
+  const { change } = app;
+  const { startup, sharing, update } = app.settings;
   const checking = update === "Checking…";
 
   useEffect(() => {
     if (!checking) return;
-    const timer = window.setTimeout(() => setUpdate("You have the latest version."), 900);
+    const timer = window.setTimeout(() => change({ update: "You have the latest version." }), 900);
     return () => window.clearTimeout(timer);
-  }, [checking]);
+  }, [checking, change]);
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 1400);
@@ -189,16 +204,16 @@ export function General({ onLicenses }: { onLicenses: () => void }) {
       <PageTitle>General</PageTitle>
       <div className={s.card}>
         <Row title="Start with Windows" detail="Waits in the tray until you need it.">
-          <Switch name="Start with Windows" on={startup} onChange={setStartup} />
+          <Switch name="Start with Windows" on={startup} onChange={(on) => change({ startup: on })} />
         </Row>
         <Row title="Share anonymous usage" detail="Helps find problems. Never names or files.">
-          <Switch name="Share anonymous usage" on={sharing} onChange={setSharing} />
+          <Switch name="Share anonymous usage" on={sharing} onChange={(on) => change({ sharing: on })} />
         </Row>
       </div>
       <SectionLabel>About</SectionLabel>
       <div className={s.card}>
         <Row title="vstretch 2.0.0" detail={update}>
-          <Button disabled={checking} onClick={() => setUpdate("Checking…")}>Check for updates</Button>
+          <Button disabled={checking} onClick={() => change({ update: "Checking…" })}>Check for updates</Button>
         </Row>
         <Row title="Report a problem" detail="Copies your GPU and display details to paste on GitHub.">
           <Button

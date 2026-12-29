@@ -35,13 +35,14 @@ export default async function Changelog() {
       <div className={s.columns}>
         <Versions versions={releases.map(({ version }) => version)} />
         <div>
-          {releases.map(({ version, date, groups }) => (
+          {releases.map(({ version, date, intro, groups }) => (
             <article key={version} id={`v${version}`} aria-labelledby={`title-${version}`} className={s.release}>
               <header>
                 <h2 id={`title-${version}`}>{version}</h2>
                 {version === latest && <span className={section.chip}>Latest</span>}
                 <p><time dateTime={date}>{readable.format(new Date(date))}</time><a className={section.link} href={`${repository}/releases/tag/v${version}`} aria-label={`${version} on GitHub`}>On GitHub</a></p>
               </header>
+              {intro && <p className={s.intro}>{inline(intro)}</p>}
               {groups.map(({ heading, items }) => (
                 <section key={heading} aria-label={`${heading} in ${version}`} className={s.group}>
                   <h3>{heading}</h3>
