@@ -1,0 +1,22 @@
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 780px); align-items: center; gap: clamp(40px, 5vw, 112px); }
+.about { max-width: 27em; min-height: 6.4em; margin-top: clamp(28px, 3vw, 48px); padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 17px; line-height: 1.5; text-wrap: pretty; }
+.about b { display: block; color: var(--text); }
+.about span { display: block; animation: arrive 240ms var(--glide); }
+.place { display: grid; align-items: center; }
+.place > * { grid-area: 1 / 1; min-width: 0; }
+/* Closing sends it down to the tray. */
+.window { transform-origin: 85% 110%; transition: scale 320ms var(--glide), opacity 200ms, visibility 0s; }
+.window[data-open="false"] { scale: 0.82; opacity: 0; visibility: hidden; transition: scale 260ms cubic-bezier(0.5, 0, 0.9, 0.5), opacity 180ms 60ms, visibility 0s 260ms; }
+.closed { display: grid; justify-items: center; gap: 14px; opacity: 0; visibility: hidden; font-size: 17px; line-height: 1.5; text-align: center; transition: opacity 120ms, visibility 0s 120ms; }
+.closed[data-open="true"] { opacity: 1; visibility: visible; transition: opacity 260ms 200ms, visibility 0s; }
+.closed > svg { font-size: 26px; }
+@keyframes arrive { from { opacity: 0; translate: 0 6px; } }
+@media (max-width: 1239px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .about { min-height: 5.2em; }
+  .place > .window { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .window, .closed { transition: none !important; }
+  .about span { animation: none; }
+}

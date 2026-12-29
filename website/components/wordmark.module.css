@@ -1,0 +1,3 @@
+/* Browsers draw shallow slants with few steps of grey. A faint edge smooths the v on ordinary screens; sharp ones don't need it. */
+.fringe { opacity: 0.3; }
+@media (min-resolution: 1.5dppx) { .fringe { display: none; } }

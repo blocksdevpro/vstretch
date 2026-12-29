@@ -1,0 +1,11 @@
+.fold { interpolate-size: allow-keywords; }
+.fold summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 0; font-size: clamp(17px, 1.3vw, 20px); font-weight: 500; line-height: 1.4; }
+.fold svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-linecap: round; transition: rotate 320ms var(--glide), stroke 160ms; }
+.fold[open] svg { rotate: 135deg; }
+.fold::details-content { height: 0; overflow: clip; opacity: 0; transition: height 320ms var(--glide), opacity 200ms, content-visibility 320ms allow-discrete; }
+.fold[open]::details-content { height: auto; opacity: 1; }
+.body { max-width: 40em; padding: 0 44px 26px 0; color: var(--muted); font-size: 17px; line-height: 1.6; text-wrap: pretty; }
+.body strong { color: var(--text); font-weight: 500; }
+@media (hover: hover) { .fold summary:hover svg { stroke: var(--text); } }
+@media (max-width: 599px) { .body { padding-right: 0; } }
+@media (prefers-reduced-motion: reduce) { .fold svg, .fold::details-content { transition: none; } }

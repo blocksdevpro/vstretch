@@ -3,48 +3,23 @@
 import { useEffect, useState } from "react";
 import { fetchTotalDownloads } from "@/lib/release";
 
-type DownloadCountProps = {
-  href: string;
-  initialCount: number | null;
-  initialCheckedAt: string | null;
-};
+// GitHub is asked once per visit, not on every page.
+let asked: Promise<number | null> | undefined;
+let known: number | null = null;
 
-export function DownloadCount({ href, initialCount, initialCheckedAt }: DownloadCountProps) {
-  const [count, setCount] = useState<number | null>(initialCount);
-  const [live, setLive] = useState(false);
+/** The count from the last build, replaced by GitHub's current one as soon as that is there. */
+export function DownloadCount({ initialCount }: { initialCount: number | null }) {
+  const [count, setCount] = useState(() => known ?? initialCount);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
-
-    void fetchTotalDownloads(controller.signal)
-      .then((total) => {
-        if (!controller.signal.aborted && total !== null) {
-          setCount(total);
-          setLive(true);
-        }
-      })
-      .finally(() => {
-        window.clearTimeout(timeout);
-      });
-
-    return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
+    let here = true;
+    asked ??= fetchTotalDownloads(AbortSignal.timeout(10000));
+    void asked.then((total) => {
+      known = total;
+      if (here && total !== null) setCount(total);
+    });
+    return () => { here = false; };
   }, []);
 
-  if (count === null) return null;
-
-  const title = live
-    ? "Total downloads across all releases (live from GitHub)"
-    : initialCheckedAt
-      ? `Total downloads across all releases, checked ${initialCheckedAt}`
-      : "Total downloads across all releases";
-
-  return (
-    <a href={href} title={title} className="hover:text-primary">
-      {count.toLocaleString("en-US")} downloads
-    </a>
-  );
+  return count === null ? null : <span title="All releases together, counted by GitHub">{count.toLocaleString("en-US")} downloads</span>;
 }

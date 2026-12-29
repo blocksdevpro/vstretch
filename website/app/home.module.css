@@ -1,0 +1,39 @@
+.title { font-size: var(--title); font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; text-wrap: balance; }
+.lead { max-width: 30em; margin-top: clamp(16px, 2.2svh, 24px); font-size: clamp(16px, 1.25vw, 20px); line-height: 1.5; text-wrap: pretty; }
+.whole { white-space: nowrap; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: clamp(20px, 3.2svh, 36px); }
+.quiet { background: var(--frame); box-shadow: inset 0 0 0 1px var(--outline); }
+.facts { margin-top: 16px; color: var(--on-scene-quiet); font-size: 14px; line-height: 20px; text-wrap: pretty; }
+@media (hover: hover) {
+  .quiet:hover { background: color-mix(in srgb, var(--frame), var(--text) 8%); }
+}
+@media (max-aspect-ratio: 5/4) {
+  .lead { max-width: 35em; margin-inline: auto; font-size: clamp(16px, 2.3vw, 20px); }
+  .actions { justify-content: center; }
+  .facts { margin-inline: auto; }
+}
+/* Beside the arch there is room for one button. GitHub is in the header too. */
+@media (max-width: 1199px) and (min-aspect-ratio: 5/4) {
+  .actions .quiet { display: none; }
+}
+@media (max-aspect-ratio: 7/10) {
+  .lead { margin-top: 14px; }
+  .actions { margin-top: 18px; }
+}
+/* Here the arch needs the room. */
+@media (max-aspect-ratio: 7/10), (max-aspect-ratio: 5/4) and (max-height: 1179px) {
+  .facts { display: none; }
+}
+/* A narrow window on a PC. */
+@media (max-width: 419px) and (hover: hover) { .actions .quiet { display: none; } }
+@media (max-width: 374px) {
+  .lead { margin-top: 10px; font-size: 15px; line-height: 1.4; }
+  .actions { margin-top: 14px; }
+  .actions a, .actions button { height: 44px; }
+}
+/* Low windows: keeps the words on the plain part of the wall. */
+@media (max-height: 799px) and (min-aspect-ratio: 5/4) {
+  .lead { margin-top: 12px; }
+  .actions { margin-top: 16px; }
+  .facts { margin-top: 12px; }
+}

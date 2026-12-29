@@ -1,0 +1,30 @@
+/* What every part of the site below the first screen shares. */
+.section { padding-block: clamp(72px, 8.5vw, 152px); }
+.inner { width: calc(100% - 2 * var(--gutter)); margin-inline: auto; }
+.title { font-size: clamp(32px, 3.6vw, 60px); font-weight: 600; letter-spacing: -0.033em; line-height: 1.08; text-wrap: balance; }
+.lead { max-width: 32em; margin-top: clamp(14px, 1.4vw, 22px); color: var(--muted); font-size: clamp(17px, 1.25vw, 20px); line-height: 1.5; text-wrap: balance; }
+.link { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-decoration-thickness: 1px; text-underline-offset: 0.22em; transition: text-decoration-color 160ms; }
+@media (hover: hover) { .link:hover { text-decoration-color: currentColor; } }
+.chip { width: fit-content; padding: 4px 10px; border-radius: 7px; background: var(--track); font-size: 14px; line-height: 20px; }
+
+/* A picture is busy behind the menu, so the page's own color lies softly over that corner. */
+.shade {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: min(100%, 860px);
+  height: 150px;
+  background: radial-gradient(88% 100% at 88% 0, color-mix(in srgb, var(--page) 82%, transparent), color-mix(in srgb, var(--page) 64%, transparent) 38%, color-mix(in srgb, var(--page) 22%, transparent) 70%, transparent);
+  pointer-events: none;
+}
+@media (min-width: 2177px) {
+  .shade { width: 1600px; background-image: radial-gradient(757px 150px at calc(100% - var(--gutter) - 39px) 0, color-mix(in srgb, var(--page) 82%, transparent), color-mix(in srgb, var(--page) 64%, transparent) 38%, color-mix(in srgb, var(--page) 22%, transparent) 70%, transparent); }
+}
+
+/* Things settle as they scroll in. Follows the scrolling itself, so it needs no script;
+   a browser that can't do it simply shows them. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rise { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry min(100%, 260px); }
+  }
+}
+@keyframes rise { from { opacity: 0; translate: 0 28px; } }

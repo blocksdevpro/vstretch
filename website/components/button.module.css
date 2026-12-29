@@ -1,0 +1,14 @@
+.button { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 20px; border-radius: 10px; font-size: 16px; font-weight: 500; white-space: nowrap; transition: background 160ms, scale 160ms; }
+.button:active { scale: 0.98; }
+.primary { background: var(--accent); color: var(--on-accent); }
+.quiet { background: var(--track); }
+@media (hover: hover) {
+  .primary:hover { background: var(--accent-hover); }
+  .quiet:hover { background: var(--hover); }
+}
+/* A phone can't run a Windows app: there, the button that sends the link takes the place of the download. */
+.phone { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .phone { display: inline-flex; }
+  .pc { display: none; }
+}

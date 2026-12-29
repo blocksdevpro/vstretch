@@ -6,143 +6,181 @@ import assert from 'node:assert/strict';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(root, '..');
 const dist = resolve(root, 'out');
-const html = await readFile(resolve(dist, 'index.html'), 'utf8');
-const manifest = JSON.parse(await readFile(resolve(root, '.openai/hosting.json'), 'utf8'));
-const dependencies = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8')).dependencies;
+const read = (...path) => readFile(resolve(...path), 'utf8');
+const exists = path => access(path).then(() => true, () => false);
+
+const manifest = JSON.parse(await read(root, '.openai/hosting.json'));
+const { dependencies } = JSON.parse(await read(root, 'package.json'));
 assert.equal(manifest.static.directory, 'out', 'Hosting must use the Next.js export');
-for (const dependency of ['next', 'react', 'tailwindcss', 'radix-ui']) {
-  assert.ok(dependencies[dependency], `Missing framework dependency: ${dependency}`);
-}
-assert.match(html, /\/_next\/static\//, 'The published page must include Next.js assets');
-const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
-assert.equal(ids.length, new Set(ids).size, 'HTML IDs must be unique');
-assert.equal([...html.matchAll(/<h1\b/g)].length, 1, 'There must be one primary heading');
-assert.match(html, /<html lang="en">/);
-assert.match(html, /name="viewport"/);
-assert.match(html, /name="description"/);
-assert.match(html, /rel="icon"/);
+for (const dependency of ['next', 'react', 'react-dom']) assert.ok(dependencies[dependency], `Missing framework dependency: ${dependency}`);
 
-let checkedAssets = 0;
-for (const [, attribute, value] of html.matchAll(/\b(href|src)="([^"]+)"/g)) {
-  if (value.startsWith('#')) {
-    assert.ok(value === '#' || ids.includes(value.slice(1)), `Broken section link: ${value}`);
-  } else if (!/^(?:https:|data:)/.test(value)) {
-    // Allow same-domain endpoint routes that resolve to generated HTML files.
-    const clean = value.split('?')[0].replace(/^\//, '');
-    const candidates = [resolve(dist, clean), resolve(dist, `${clean}.html`), resolve(dist, clean, 'index.html')];
-    assert.ok(candidates.some((p) => p.startsWith(dist + sep)), `Asset leaves the public directory: ${value}`);
-    let found = false;
-    for (const candidate of candidates) {
-      try { await access(candidate); found = true; break; } catch { /* try next */ }
-    }
-    // /download and /changelog are validated separately below; other locals must exist.
-    if (!['download', 'changelog', 'install.ps1', 'install.sh'].includes(clean)) {
-      assert.ok(found, `Missing local asset: ${value}`);
-    }
-    checkedAssets += 1;
+const pages = {};
+for (const name of ['index', 'download', 'changelog', 'privacy', '404']) pages[name] = await read(dist, `${name}.html`);
+const { index: html, download: downloadHtml, changelog: changelogHtml, privacy: privacyHtml } = pages;
+
+// What every page needs.
+let checkedLinks = 0, checkedIds = 0;
+const titles = new Set(), descriptions = new Set();
+for (const [name, page] of Object.entries(pages)) {
+  const at = message => `${name}.html: ${message}`;
+  assert.match(page, /\/_next\/static\//, at('must include Next.js assets'));
+  assert.match(page, /<html lang="en">/, at('must name its language'));
+  assert.match(page, /name="viewport"/, at('must have a viewport'));
+  assert.match(page, /rel="icon"/, at('must have a favicon'));
+  assert.equal([...page.matchAll(/<h1\b/g)].length, 1, at('there must be one primary heading'));
+  assert.equal([...page.matchAll(/<main\b/g)].length, 1, at('there must be one main landmark'));
+  assert.match(page, /Not affiliated with Riot Games or Valve/, at('must say that it is unaffiliated'));
+  assert.doesNotMatch(page, /vStretch|VStretch/, at('product naming must use vstretch'));
+  assert.doesNotMatch(page, /nextjs-portal|data-nextjs-dialog|__nextjs_original-stack-frame/, at('must not include dev-tools overlays'));
+  // Signing is in progress: calm wording, nothing that scares.
+  assert.doesNotMatch(page, /Unsigned app/, at('unsigned label must not add fear'));
+  assert.doesNotMatch(page, /Windows protected your PC/, at('warning must stay soft'));
+  assert.doesNotMatch(page, /SmartScreen/, at('SmartScreen headline must stay soft'));
+
+  const title = /<title>([^<]+)<\/title>/.exec(page)?.[1], description = /name="description" content="([^"]+)"/.exec(page)?.[1];
+  assert.ok(title && !titles.has(title), at('needs a title of its own'));
+  assert.ok(description && !descriptions.has(description), at('needs a description of its own'));
+  titles.add(title); descriptions.add(description);
+  if (name !== '404') {
+    const path = name === 'index' ? '' : `/${name}`;
+    assert.match(page, new RegExp(`rel="canonical" href="https://vstretch\\.blocksdev\\.pro${path}/?"`), at('must have its canonical address'));
+    const image = /property="og:image" content="https:\/\/vstretch\.blocksdev\.pro\/([^"]+)"/.exec(page)?.[1];
+    assert.ok(image && await exists(resolve(dist, image)), at('the picture for shared links must exist'));
   }
-  if (attribute === 'href') assert.ok(!value.startsWith('javascript:'), 'Unsafe link');
+
+  const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(ids.length, new Set(ids).size, at('HTML IDs must be unique'));
+  checkedIds += ids.length;
+  for (const [, reference] of page.matchAll(/\saria-(?:labelledby|describedby|controls)="([^"]+)"/g)) {
+    for (const id of reference.split(' ')) assert.ok(ids.includes(id), at(`an aria reference points nowhere: ${id}`));
+  }
+
+  const addresses = [...page.matchAll(/\s(href|src)="([^"]+)"/g)].map(([, , value]) => value);
+  for (const [, set] of page.matchAll(/\ssrcSet="([^"]+)"/gi)) addresses.push(...set.split(', ').map(part => part.split(' ')[0]));
+  for (const value of addresses) {
+    assert.ok(!value.startsWith('javascript:'), at('unsafe link'));
+    if (/^(?:https:|data:)/.test(value)) continue;
+    const [path, hash] = value.split('#');
+    const clean = path.split('?')[0].replace(/^\//, '');
+    if (path) {
+      const candidates = clean ? [clean, `${clean}.html`].map(file => resolve(dist, file)) : [resolve(dist, 'index.html')];
+      assert.ok(candidates.every(file => file.startsWith(dist + sep)), at(`asset leaves the public directory: ${value}`));
+      assert.ok((await Promise.all(candidates.map(exists))).some(Boolean), at(`missing local target: ${value}`));
+    }
+    if (hash) {
+      const target = path ? pages[clean || 'index'] : page;
+      assert.ok(target?.includes(` id="${hash}"`), at(`broken section link: ${value}`));
+    }
+    checkedLinks += 1;
+  }
 }
 
-const links = await readFile(resolve(root, 'lib/site.ts'), 'utf8');
+// Same-domain endpoints for getting vstretch.
+const links = await read(root, 'lib/site.ts');
 assert.ok(links.includes('/install.ps1') && links.includes('siteUrl'), 'The install command must match the documented installer');
 assert.ok(links.includes('irm ') && links.includes('| iex'), 'The install command must be a PowerShell one-liner');
 assert.ok(links.includes('https://vstretch.blocksdev.pro'), 'Site endpoints must use the production domain');
 assert.ok(links.includes('"/download"'), 'Downloads must use the same-domain endpoint');
-const copyCommand = await readFile(resolve(root, 'components/copy-command.tsx'), 'utf8');
-assert.ok(copyCommand.includes('installPsEndpoint') || copyCommand.includes('/install.ps1'), 'Install script link must use the website endpoint');
-assert.doesNotMatch(copyCommand, /raw\.githubusercontent\.com.*install\.ps1/, 'Install script link must not point at GitHub');
-const downloadButtons = [...html.matchAll(/href="\/download"/g)].map(match => match[0]);
-assert.equal(downloadButtons.length, 3, 'Download buttons and footer count must use the website endpoint');
-// Retrieval endpoints must exist as static files.
-await access(resolve(dist, 'install.ps1'));
-await access(resolve(dist, 'install.sh'));
-const shippedInstaller = await readFile(resolve(dist, 'install.ps1'), 'utf8');
-const rootInstaller = await readFile(resolve(repoRoot, 'install.ps1'), 'utf8');
-assert.equal(shippedInstaller, rootInstaller, 'Shipped install.ps1 must match the repository installer');
-const shippedSh = await readFile(resolve(dist, 'install.sh'), 'utf8');
-assert.match(shippedSh, /vstretch\.blocksdev\.pro\/install\.ps1/, 'Shell installer must fetch from the website endpoint');
-// /download must redirect to the pinned release asset.
-const downloadHtml = await readFile(resolve(dist, 'download.html'), 'utf8');
-assert.match(downloadHtml, /vstretch\.exe/, 'Download endpoint must reference the executable');
-assert.match(downloadHtml, /github\.com\/blocksdevpro\/vstretch\/releases/, 'Download endpoint must resolve to the pinned release');
-const releaseTag = /releases\/download\/([^/]+)\//.exec(downloadHtml)?.[1] ?? /releases\/tag\/([^"<>]+)/.exec(html)?.[1];
-if (releaseTag) {
-  assert.ok(html.includes(`/releases/tag/${releaseTag}`) || html.includes(`${releaseTag} · `) || downloadHtml.includes(releaseTag), 'Checksum/source links must use the download release');
+for (const page of [html, downloadHtml]) {
+  assert.match(page, /href="\/install\.ps1"/, 'Install script link must use the website endpoint');
+  assert.match(page, /href="\/install\.sh"/, 'Install script link must use the website endpoint');
+  assert.doesNotMatch(page, /raw\.githubusercontent\.com/, 'Install script links must not point at GitHub');
 }
-// /changelog must exist and list releases from CHANGELOG.md.
-const changelogHtml = await readFile(resolve(dist, 'changelog.html'), 'utf8');
-assert.match(changelogHtml, /Changelog\./, 'Changelog page must have a heading');
-assert.match(changelogHtml, /v1\.2\.0|1\.2\.0/, 'Changelog page must include release notes');
+assert.equal([...html.matchAll(/href="\/download"/g)].length, 4, 'Header, first screen, install section and footer must use the website endpoint');
+assert.doesNotMatch(html, /href="[^"]*releases\/download/, 'The homepage must not skip the download endpoint');
+assert.equal(await read(dist, 'install.ps1'), await read(repoRoot, 'install.ps1'), 'Shipped install.ps1 must match the repository installer');
+assert.equal(await read(dist, 'install.sh'), await read(repoRoot, 'install.sh'), 'Shipped install.sh must match the repository installer');
+assert.match(await read(dist, 'install.sh'), /vstretch\.blocksdev\.pro\/install\.ps1/, 'Shell installer must fetch from the website endpoint');
+
+// The download, the checksum and the shown version belong to one published release.
+const target = /href="(https:\/\/github\.com\/blocksdevpro\/vstretch\/releases\/[^"]*vstretch\.exe)"/.exec(downloadHtml)?.[1];
+assert.ok(target, 'Download endpoint must point at the released executable');
+assert.ok(downloadHtml.includes(`url=${target}`), 'The download must also start without JavaScript');
+const tag = /releases\/download\/([^/]+)\//.exec(target)?.[1];
+if (tag) {
+  const version = tag.replace(/^v/, '');
+  for (const page of [html, downloadHtml]) {
+    assert.ok(page.includes(`Version ${version}`), 'The shown version must be the one that is downloaded');
+    assert.ok(page.includes(`/releases/tag/${tag}`), 'The checksum link must use the download release');
+  }
+}
+for (const page of [html, downloadHtml]) {
+  assert.match(page, /Windows 10 and 11/);
+  assert.match(page, /Verify download/);
+  assert.match(page, /Get-FileHash/);
+  assert.match(page, /Signed builds are on the way/);
+}
+
+// The changelog shows the dated releases of CHANGELOG.md, and nothing that isn't out.
+const changelog = await read(repoRoot, 'CHANGELOG.md');
+const dated = [...changelog.matchAll(/^## \[(.+?)\] - \d{4}-\d{2}-\d{2}/gm)].map(match => match[1]);
+const shown = [...changelogHtml.matchAll(/<article id="v([^"]+)"/g)].map(match => match[1]);
+assert.ok(dated.length >= 10, 'CHANGELOG.md must list the releases');
+assert.deepEqual(shown, dated, 'Changelog page must list exactly the dated releases');
 assert.match(html, /href="\/changelog"/, 'Homepage must link to the changelog');
-assert.match(html, /Windows 10\/11/);
-assert.match(html, /Try the preview/);
-assert.doesNotMatch(html, /vStretch|VStretch/, 'Product naming must use vstretch');
-// Verify section stays calm and unsigned-fear-free while SignPath is in progress.
-assert.doesNotMatch(html, /Unsigned app/, 'Unsigned label must not add fear');
-assert.doesNotMatch(html, /Windows protected your PC/, 'SmartScreen warning must stay soft');
-assert.doesNotMatch(html, /SmartScreen/, 'SmartScreen headline must stay soft');
-assert.match(html, /Verify download/);
-assert.match(html, /Get-FileHash/);
-assert.match(html, /Signed builds are on the way/);
+
+// Privacy has to say what the site really does.
+if ((await read(root, 'app/layout.tsx')).includes('@vercel/analytics')) assert.match(privacyHtml, /Vercel Web Analytics/, 'Privacy must name the analytics that is loaded');
+for (const [name, page] of Object.entries(pages)) assert.doesNotMatch(page, /no analytics|no telemetry|collects nothing|sends nothing|nothing about you|none of this leaves/i, `${name}.html: must not deny the analytics`);
+for (const fact of ['PostHog', 'Share anonymous usage', 'on by default', 'deletes what was collected']) assert.ok(privacyHtml.includes(fact), `Privacy must say what the app shares and how to stop it: ${fact}`);
+assert.match(await read(root, 'vercel.json'), /"\/privacy\.html"/, 'The old privacy address must keep working');
+
+// Honest answers, in the page itself and closed at first.
 assert.match(html, /Vanguard \/ VAC/);
-const page = await readFile(resolve(root, 'app/page.tsx'), 'utf8');
-// FAQ answers mount when opened; verify their copy in the page source.
-assert.match(page, /does not read or write game memory/);
-assert.match(page, /cannot guarantee/);
-assert.match(html, /Not affiliated with Riot Games or Valve/);
-assert.doesNotMatch(html, /nextjs-portal|data-nextjs-dialog|__nextjs_original-stack-frame/, 'Production HTML must not include dev-tools overlays');
+assert.match(html, /does not read or write game memory/);
+assert.match(html, /cannot guarantee anti-cheat decisions/);
+const folds = [...html.matchAll(/<details\b[^>]*>/g)].map(match => match[0]);
+assert.ok(folds.length >= 6, 'FAQ topics must remain discoverable');
+assert.ok(folds.every(fold => !/\sopen(?:\s|=|>)/.test(fold)), 'FAQ answers and download checks should start collapsed');
+assert.ok(folds.some(fold => fold.includes('id="download-checks"')), 'Download checks must stay on the page');
+assert.match(html, /role="switch"/, 'The first screen must have the switch to try');
 
-const faqButtons = [...html.matchAll(/<button\b[^>]*data-slot="accordion-trigger"[^>]*>/g)].map(match => match[0]);
-assert.equal(faqButtons.length, 5, 'FAQ topics must remain discoverable');
-assert.ok(faqButtons.every(button => button.includes('aria-expanded="false"')), 'FAQ answers should start collapsed');
-const safetyDetails = /<details\b[^>]*id="download-checks"[^>]*>/.exec(html)?.[0];
-assert.ok(safetyDetails && !/\bopen(?:\s|=|>)/.test(safetyDetails), 'Download instructions should start collapsed');
-
-// Keep the initial view scannable; exclude scripts, illustrations, screen-reader
-// announcements, and the contents of closed details from the visible word count.
-const visibleMarkup = html.replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/g, '')
+// Keep the page scannable. Not counted: the demo windows and the desktop (pictures
+// of the app), closed answers, plain numbers, and what is hidden at first: the skip
+// link, words for screen readers and the phone's button.
+function without(markup, tag) {
+  let text = '', depth = 0;
+  for (const piece of markup.split(/(?=<\/?div\b)/)) {
+    if (!depth && !tag.test(/^<div\b[^>]*>/.exec(piece)?.[0] ?? '')) { text += piece; continue; }
+    depth += piece.startsWith('</') ? -1 : 1;
+    if (!depth) text += piece.slice('</div>'.length);
+  }
+  return text;
+}
+const words = without(html.slice(html.indexOf('<body')), /\s(?:data-alone="|inert=""|aria-hidden="true")/)
+  .replace(/<(a|p|span|button|h2)\b[^>]*class="[^"]*(?:sr-only|__skip|__phone)[^"]*"[^>]*>[\s\S]*?<\/\1>/g, '')
+  .replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/g, '')
   .replace(/<details\b[^>]*>([\s\S]*?)<\/details>/g, (_, content) => /<summary\b[^>]*>[\s\S]*?<\/summary>/.exec(content)?.[0] ?? '')
-  .replace(/<p\b[^>]*class="[^"]*sr-only[^"]*"[^>]*>[\s\S]*?<\/p>/g, '')
-  .replace(/<!--[\s\S]*?-->/g, '')
-  .replace(/<[^>]+>/g, ' ');
-const visibleWordCount = visibleMarkup.trim().split(/\s+/).length;
-assert.ok(visibleWordCount <= 300, `Initial page copy is too dense: ${visibleWordCount} words (budget: 300)`);
+  .replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(word => /[a-z]/i.test(word));
+assert.ok(words.length <= 300, `Page copy is too dense: ${words.length} words (budget: 300)`);
 
-// Verify the actual theme values against the backgrounds used by small text.
+// The theme's own values, in both modes, against every ground that text lies on.
 // This covers text contrast, not a full browser accessibility audit.
-const css = await readFile(resolve(root, 'app/globals.css'), 'utf8');
-const color = name => {
-  const value = new RegExp(`--${name}: (#[a-f0-9]{6});`).exec(css)?.[1];
-  assert.ok(value, `Missing theme color: ${name}`);
-  return value;
-};
+const css = await read(root, 'app/globals.css');
+const [light, dark] = [/:root \{([\s\S]*?)\n\}/, /prefers-color-scheme: dark\) \{\s*:root \{([\s\S]*?)\}/].map(pattern => pattern.exec(css)[1]);
 function luminance(hex) {
   const rgb = hex.slice(1).match(/../g).map(part => parseInt(part, 16) / 255)
     .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
   return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
 }
-const pairs = [
-  ...[color('background'), color('card'), color('secondary'), '#f5f4ef', '#f7ece4', '#fffbf7', '#f6f5ef', '#f7f9f5'].map(background => [color('muted-foreground'), background]),
-  [color('foreground'), color('background')],
-  ['#ffffff', color('primary')],
-  ['#ffffff', '#aa4633'],
-  [color('primary'), color('background')],
-  [color('primary'), '#fffbf7'],
-  ['#aa4633', '#f7ece4'],
-  ['#aa4633', '#fffbf7'],
-  ['#786453', '#f7ece4'],
-  ['#765f4c', '#f7ece4'],
-  ['#765f4c', '#fffbf7'],
-  ['#a64432', '#f9e9e1'],
-  ['#496751', '#fcfcfa'],
-  ['#596050', '#fcfcfa'],
-];
-let minimumContrast = Infinity;
-for (const [foreground, background] of pairs) {
-  const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
-  const ratio = (values[0] + 0.05) / (values[1] + 0.05);
-  assert.ok(ratio >= 4.5, `WCAG AA text contrast failed: ${foreground} on ${background} = ${ratio.toFixed(2)}:1`);
-  minimumContrast = Math.min(minimumContrast, ratio);
+let minimumContrast = Infinity, pairs = 0;
+for (const [mode, block] of [['light', light], ['dark', dark]]) {
+  const color = name => {
+    const value = new RegExp(`--${name}: (#[a-f0-9]{6});`).exec(block)?.[1];
+    assert.ok(value, `Missing ${mode} theme color: ${name}`);
+    return value;
+  };
+  const check = (front, back, least) => {
+    const [high, low] = [luminance(color(front)), luminance(color(back))].sort((a, b) => b - a);
+    const ratio = (high + 0.05) / (low + 0.05);
+    assert.ok(ratio >= least, `Contrast failed (${mode}): ${front} on ${back} = ${ratio.toFixed(2)}:1, needs ${least}:1`);
+    if (least >= 4.5) { minimumContrast = Math.min(minimumContrast, ratio); pairs += 1; }
+  };
+  for (const ground of ['page', 'frame', 'raised', 'popover']) {
+    for (const front of ['text', 'muted', 'faint']) check(front, ground, 4.5);
+    check('signal', ground, 3); // never text: the switch, the measure and the tray icon
+  }
+  check('on-accent', 'accent', 4.5);
+  check('on-accent', 'accent-hover', 4.5);
 }
-console.log(`Site checks passed: ${visibleWordCount} initial-view words, collapsed details/FAQ, ${ids.length} unique IDs, ${checkedAssets} local assets, same-domain download/installer/changelog, calm verify copy, naming, no dev overlay, and ${pairs.length} WCAG AA text pairs (minimum ${minimumContrast.toFixed(2)}:1).`);
+console.log(`Site checks passed: ${Object.keys(pages).length} pages, ${words.length} words on the first one, ${checkedLinks} local links and pictures, ${checkedIds} unique IDs, ${folds.length} closed folds, ${shown.length} releases, ${tag ?? 'latest release'}, and ${pairs} WCAG AA text pairs in both themes (minimum ${minimumContrast.toFixed(2)}:1).`);

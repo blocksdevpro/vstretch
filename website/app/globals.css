@@ -1,84 +1,86 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-
-@theme inline {
-  --font-sans: var(--font-dm-sans);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--foreground);
-  --color-popover: var(--card);
-  --color-popover-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: #ffffff;
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--foreground);
-  --color-muted: var(--secondary);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--secondary);
-  --color-accent-foreground: var(--foreground);
-  --color-destructive: #b42318;
-  --color-border: var(--border);
-  --color-input: var(--border);
-  --color-ring: var(--primary);
-  --color-peach: #f9e9e1;
-  --color-brand: #df755e;
-  --color-success: #387a68;
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-}
-
+/* Stone and orange: the 2.0 app's own tokens (crates/ui/src/theme.rs). Follows
+   the system. --signal means "stretched"; the crosshair is the one exception. */
 :root {
-  --background: #fbfaf7;
-  --foreground: #252827;
-  --card: #ffffff;
-  --primary: #bc513d;
-  --secondary: #f1f0ea;
-  --muted-foreground: #555d52;
-  --border: #e8e7e0;
-  --radius: 0.75rem;
+  color-scheme: light;
+  --frame: #efedeb;
+  --page: #faf9f8;
+  --raised: #ffffff;
+  --popover: #ffffff;
+  --off: #d4d2d0;
+  --faint: #63605d;
+  --muted: #55524f;
+  --text: #1b1917;
+  --accent: #1b1917;
+  --accent-hover: #353230;
+  --on-accent: #ffffff;
+  --signal: #e15b02;
+  --on-signal: #ffffff;
+  --pill: color-mix(in srgb, var(--text) 6.5%, transparent);
+  --scrim: color-mix(in srgb, var(--text) 18%, transparent);
+  --shade: rgb(27 25 23 / 0.34);
+  --on-scene-quiet: #45423f;
+  --line: color-mix(in srgb, var(--text) 7.5%, transparent);
+  --outline: color-mix(in srgb, var(--text) 13%, transparent);
+  --track: color-mix(in srgb, var(--text) 7%, transparent);
+  --hover: color-mix(in srgb, var(--text) 11%, transparent);
+  --press: color-mix(in srgb, var(--text) 15%, transparent);
+  --row-hover: color-mix(in srgb, var(--text) 3.5%, transparent);
+  --glide: cubic-bezier(0.32, 0.72, 0, 1);
+  --gutter: max(clamp(20px, 3.4vw, 64px), (100vw - 2048px) / 2); /* one edge for the header, the first screen and the rest */
+  --bar: 72px;
 }
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --frame: #120f0d;
+    --page: #1c1917;
+    --raised: #23201e;
+    --popover: #2c2927;
+    --off: #413e3c;
+    --faint: #a39f9c;
+    --muted: #c2bebb;
+    --text: #f3efec;
+    --accent: #ebe7e4;
+    --accent-hover: #fdf9f6;
+    --on-accent: #1c1917;
+    --signal: #fd8e43;
+    --on-signal: #120f0d;
+    --pill: color-mix(in srgb, var(--text) 9%, transparent);
+    --scrim: rgb(0 0 0 / 0.42);
+    --shade: rgb(0 0 0 / 0.7);
+    --on-scene-quiet: #dcd8d4;
+  }
+}
+@media (max-width: 599px) { :root { --bar: 60px; } }
 
-@layer base {
-  * { @apply border-border; }
-  html { scroll-behavior: smooth; scroll-padding-top: 2rem; }
-  body { @apply bg-background text-foreground font-sans antialiased; }
-  button, a, [role="button"] { -webkit-tap-highlight-color: transparent; }
-  :focus-visible { @apply outline-2 outline-offset-4 outline-primary; }
-  ::selection { background: #f3d6cb; color: #252827; }
-}
+/* A plain start: every module brings its own look. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+html { line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--bar) + 24px); -webkit-tap-highlight-color: transparent; }
+body { background: var(--page); color: var(--text); font-family: var(--font-inter), system-ui, sans-serif; font-optical-sizing: auto; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+h1, h2, h3, small { font-size: inherit; font-weight: inherit; }
+a { color: inherit; text-decoration: none; }
+ol, ul { list-style: none; }
+b, strong { font-weight: 600; }
+button, input, select { font: inherit; color: inherit; letter-spacing: inherit; background: none; border-radius: 0; }
+button { cursor: pointer; }
+img, picture, svg { display: block; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+code, kbd { font: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main:focus { outline: none; }
+::selection { background: color-mix(in srgb, var(--text) 18%, transparent); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Only the display illustration needs custom geometry. Layout uses Tailwind. */
-.display-grid {
-  position: absolute;
-  inset: -20%;
-  background-image: linear-gradient(#cad4c42e 1px, transparent 1px), linear-gradient(90deg, #cad4c42e 1px, transparent 1px);
-  background-size: 30px 30px;
-  transition: transform 450ms ease;
-}
-.display-crosshair {
-  position: absolute;
-  top: 43%;
-  left: 50%;
-  width: 76px;
-  height: 76px;
-  transform: translate(-50%, -50%);
-  transition: transform 450ms ease;
-}
-.display-crosshair::before, .display-crosshair::after {
-  content: "";
-  position: absolute;
-  background: #6f8574;
-  opacity: 0.8;
-}
-.display-crosshair::before { width: 1px; height: 112px; left: 50%; top: -18px; }
-.display-crosshair::after { width: 112px; height: 1px; top: 50%; left: -18px; }
-[data-display="stretch"] .display-grid { transform: scaleX(1.3333); }
-[data-display="stretch"] .display-crosshair { transform: translate(-50%, -50%) scaleX(1.3333); }
+/* From page to page: the old one fades quickly, the new one settles, the header stays. */
+::view-transition { pointer-events: none; }
+::view-transition-group(site-header) { z-index: 1; animation: none; }
+::view-transition-old(site-header), ::view-transition-new(site-header) { animation-duration: 180ms; }
+::view-transition-old(.page-out) { animation: page-out 130ms ease-in both; }
+::view-transition-new(.page-in) { animation: page-in 360ms var(--glide) 90ms both; }
+@keyframes page-out { to { opacity: 0; } }
+@keyframes page-in { from { opacity: 0; translate: 0 10px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }

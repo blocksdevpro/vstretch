@@ -8,11 +8,8 @@ export type Release = {
   size: string;
   downloadUrl: string;
   releaseUrl: string;
-  sourceUrl: string;
   sha256: string | null;
   totalDownloads: number;
-  checkedAt: string;
-  terminalOnly: boolean;
 };
 
 function sumDownloadCounts(releases: unknown[]): number | null {
@@ -57,7 +54,12 @@ export async function fetchTotalDownloads(signal?: AbortSignal): Promise<number 
 
 // Static exports resolve this at build time. Pin the download and checksum to
 // the same release so a later GitHub release cannot invalidate the shown hash.
-export async function getLatestRelease(): Promise<Release | null> {
+let latest: Promise<Release | null> | undefined;
+
+/** Asked once per build process, however many pages want to know. */
+export const getLatestRelease = () => (latest ??= readLatestRelease());
+
+async function readLatestRelease(): Promise<Release | null> {
   try {
     const releases: GitHubRelease[] = [];
     for (let page = 1; ; page += 1) {
@@ -86,11 +88,8 @@ export async function getLatestRelease(): Promise<Release | null> {
       size: `${(asset.size / 1000000).toFixed(2)} MB`,
       downloadUrl: `${repository}/releases/download/${tag}/vstretch.exe`,
       releaseUrl: `${repository}/releases/tag/${tag}`,
-      sourceUrl: `${repository}/tree/${tag}`,
       sha256: /^sha256:[a-f0-9]{64}$/.test(asset.digest ?? "") ? asset.digest!.slice(7) : null,
       totalDownloads,
-      checkedAt: new Date().toISOString().slice(0, 10),
-      terminalOnly: Number(version[1]) < 1 || (Number(version[1]) === 1 && Number(version[2]) < 2),
     };
   } catch {
     console.warn("Release details unavailable; linking to GitHub for current download information.");

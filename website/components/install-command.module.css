@@ -1,0 +1,10 @@
+.card { padding: 12px 12px 4px; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--line); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shells { display: flex; gap: 2px; }
+.shells button { height: 40px; padding: 0 12px; border-radius: 8px; color: var(--muted); font-size: 15px; font-weight: 500; white-space: nowrap; transition: background 160ms, color 160ms; }
+.shells button[aria-pressed="true"] { background: var(--pill); color: var(--text); }
+.command { display: block; margin: 20px 12px; font-size: clamp(15px, 4.4vw, 17px); font-weight: 500; letter-spacing: -0.01em; line-height: 1.45; overflow-wrap: anywhere; }
+@media (min-width: 1280px) { .command { font-size: clamp(17px, 1.35vw, 21px); } }
+@media (hover: hover) {
+  .shells button:hover:not([aria-pressed="true"]) { background: var(--track); }
+}

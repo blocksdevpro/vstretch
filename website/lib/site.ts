@@ -6,5 +6,6 @@ export const downloadUrl = `${siteUrl}/download`;
 export const installPsEndpoint = "/install.ps1";
 export const installShEndpoint = "/install.sh";
 export const changelogEndpoint = "/changelog";
+export const privacyEndpoint = "/privacy";
 export const installCommand = `irm ${siteUrl}/install.ps1 | iex`;
 export const installShCommand = `curl -fsSL ${siteUrl}/install.sh | sh`;

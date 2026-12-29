@@ -1,0 +1,36 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--bar);
+  padding: 0 var(--gutter);
+  font: 500 15px/20px var(--font-inter), sans-serif;
+  view-transition-name: site-header;
+}
+.header::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--page); box-shadow: 0 1px var(--line); }
+.header[data-over="true"] { position: absolute; inset: 0 0 auto; }
+.header[data-over="true"]::before { opacity: 0; }
+/* It stays in sight where the ground can come in with the scrolling, before the headline gets there. */
+@supports (animation-timeline: scroll()) {
+  .header[data-over="true"] { position: fixed; }
+  .header[data-over="true"]::before { animation: ground linear both; animation-timeline: scroll(root); animation-range: 0px 24px; }
+}
+@keyframes ground { to { opacity: 1; } }
+.skip { position: fixed; top: 12px; left: 20px; z-index: 20; padding: 10px 14px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 500; line-height: 20px; translate: 0 -80px; }
+.skip:focus { translate: 0; }
+.home { display: block; padding: 12px 0; }
+.nav { display: flex; align-items: center; gap: 4px; margin-right: -12px; }
+.nav a { padding: 10px 12px; border-radius: 8px; transition: background 160ms, scale 160ms; }
+.nav a:active { scale: 0.97; }
+.nav .download { margin-left: 8px; margin-right: 12px; padding: 8px 14px; background: var(--hover); }
+@media (hover: hover) {
+  .nav a:hover { background: var(--hover); }
+  .nav .download:hover { background: var(--press); }
+}
+@media (max-width: 599px) {
+  .home svg { width: 118px; height: auto; }
+  .nav .download { display: none; }
+}

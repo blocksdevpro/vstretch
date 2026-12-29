@@ -5,6 +5,8 @@ param(
     [switch]$NoPath,
     [switch]$NoShortcut,
     [switch]$NoDesktopShortcut,
+    # Do not open vstretch after a first installation, useful for scripts.
+    [switch]$NoLaunch,
     # Print ordinary lines instead of animating progress, useful for logs.
     [switch]$NoProgress,
     # Used by the embedded updater. Repair existing integration without downloading.
@@ -40,7 +42,8 @@ function Write-VstretchStatus {
     $color = if ($Complete) { 'Green' } else { 'Cyan' }
     if ($uiAnimated) {
         # Stay within one terminal line, including when a user resizes the window.
-        $width = [Math]::Max(12, $Host.UI.RawUI.WindowSize.Width - 1)
+        $rawWidth = try { $Host.UI.RawUI.WindowSize.Width } catch { 80 }
+        $width = [Math]::Max(12, $rawWidth - 1)
         if ($line.Length -gt $width) { $line = $line.Substring(0, $width - 3) + '...' }
         $padded = $line.PadRight([Math]::Min($width, [Math]::Max($uiLineLength, $line.Length)))
         Write-VstretchLine -Text ("`r" + $padded) -Color $color -NoNewline:(-not $Complete)
@@ -116,6 +119,63 @@ function Get-VstretchRunTarget {
     return ($trimmed -split '\s+', 2)[0]
 }
 
+function Initialize-VstretchShellInterop {
+    if (-not ('Vstretch.InstallerShell' -as [type])) {
+        Add-Type -TypeDefinition @'
+namespace Vstretch {
+    public static class InstallerShell {
+        [System.Runtime.InteropServices.DllImport("shell32.dll")]
+        public static extern void SHChangeNotify(uint eventId, uint flags,
+            System.IntPtr item1, System.IntPtr item2);
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hWnd, uint msg,
+            System.UIntPtr wParam, string lParam, uint flags, uint timeout, out System.UIntPtr result);
+    }
+}
+'@
+    }
+}
+
+function Add-VstretchUserPath {
+    param([string]$Directory)
+
+    # Read and write HKCU\Environment directly so REG_EXPAND_SZ entries keep
+    # unexpanded %VAR% placeholders instead of being flattened to REG_SZ.
+    $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    if ($null -eq $envKey) { throw 'Cannot open user Environment registry key.' }
+    try {
+        $existing = $envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $kind = if ($null -ne $envKey.GetValue('Path')) {
+            $envKey.GetValueKind('Path')
+        } else {
+            [Microsoft.Win32.RegistryValueKind]::ExpandString
+        }
+        $entries = @([string]$existing -split ';' | Where-Object { $_.Trim() })
+        $normalized = $Directory.TrimEnd('\')
+        if (-not ($entries | Where-Object { $_.Trim().TrimEnd('\') -ieq $normalized })) {
+            $envKey.SetValue('Path', (($entries + $Directory) -join ';'), $kind)
+            Initialize-VstretchShellInterop
+            $ignored = [UIntPtr]::Zero
+            $null = [Vstretch.InstallerShell]::SendMessageTimeoutW(
+                [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]$ignored)
+        }
+    } finally { $envKey.Dispose() }
+}
+
+function Find-OtherRunningVstretch {
+    param([string]$Destination)
+
+    $target = Normalize-VstretchPath $Destination
+    try {
+        return @(Get-CimInstance Win32_Process -Filter "Name = 'vstretch.exe'" -ErrorAction SilentlyContinue |
+            ForEach-Object { Normalize-VstretchPath $_.ExecutablePath } |
+            Where-Object { $_ -and $_ -ine $target } |
+            Select-Object -Unique)
+    } catch {
+        return @()
+    }
+}
+
 function Sync-VstretchIntegration {
     param([string]$Executable, [switch]$ExistingOnly)
 
@@ -145,7 +205,7 @@ function Sync-VstretchIntegration {
                     $shortcut.Arguments = ''
                     $shortcut.WorkingDirectory = $directory
                     $shortcut.IconLocation = "$Executable,0"
-                    $shortcut.Description = 'Vstretch - native and stretched display modes'
+                    $shortcut.Description = 'vstretch - native and stretched resolutions'
                     $shortcut.Save()
                 } finally {
                     if ($null -ne $shortcut) {
@@ -177,18 +237,16 @@ function Sync-VstretchIntegration {
         } finally { $run.Dispose() }
     }
     # Ask Explorer to reload icons and updated links, without restarting Explorer.
-    if (-not ('Vstretch.InstallerShell' -as [type])) {
-        Add-Type -TypeDefinition @'
-namespace Vstretch {
-    public static class InstallerShell {
-        [System.Runtime.InteropServices.DllImport("shell32.dll")]
-        public static extern void SHChangeNotify(uint eventId, uint flags,
-            System.IntPtr item1, System.IntPtr item2);
-    }
-}
-'@
-    }
+    Initialize-VstretchShellInterop
     [Vstretch.InstallerShell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+}
+
+function Open-Vstretch {
+    param([string]$Executable)
+
+    # Explorer opens it like a double-click does: without administrator rights,
+    # even from an administrator terminal, and not tied to this terminal.
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $Executable + '"')
 }
 
 if ($RepairExecutable) {
@@ -243,6 +301,9 @@ try {
     $InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
     $null = New-Item -ItemType Directory -Path $InstallDir -Force
     $destination = Join-Path $InstallDir 'vstretch.exe'
+    # Updates stay quiet: a running vstretch notices its new file and restarts itself.
+    $firstInstall = -not (Test-Path -LiteralPath $destination)
+    $openNow = $firstInstall -and -not $NoLaunch -and [Environment]::UserInteractive
     $staged = Join-Path $InstallDir ('.vstretch-' + [Guid]::NewGuid().ToString('N') + '.exe')
     $backup = $null
     $lock = $null
@@ -269,8 +330,10 @@ try {
             if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -ne $expectedHash) {
                 throw 'Download checksum mismatch. Existing executable was kept.'
             }
-            $binary = [IO.File]::ReadAllBytes($staged)
-            if ($binary.Length -lt 2 -or $binary[0] -ne 0x4D -or $binary[1] -ne 0x5A) {
+            $mzHeader = [byte[]]::new(2)
+            $stream = [IO.File]::OpenRead($staged)
+            try { $headerBytes = $stream.Read($mzHeader, 0, 2) } finally { $stream.Dispose() }
+            if ($headerBytes -lt 2 -or $mzHeader[0] -ne 0x4D -or $mzHeader[1] -ne 0x5A) {
                 throw 'Download is not a Windows executable.'
             }
             Write-VstretchStatus -Step 2 -Text 'Download verified with SHA-256' -Complete
@@ -303,12 +366,8 @@ try {
         }
         Write-VstretchStatus -Step 4 -Text 'Setting up Windows integration'
         if (-not $NoPath) {
-            $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-            $entries = @($userPath -split ';' | Where-Object { $_.Trim() })
+            Add-VstretchUserPath -Directory $InstallDir
             $normalized = $InstallDir.TrimEnd('\')
-            if (-not ($entries | Where-Object { $_.Trim().TrimEnd('\') -ieq $normalized })) {
-                [Environment]::SetEnvironmentVariable('Path', (($entries + $InstallDir) -join ';'), 'User')
-            }
             if (-not ($env:Path -split ';' | Where-Object { $_.Trim().TrimEnd('\') -ieq $normalized })) {
                 $env:Path = $env:Path.TrimEnd(';') + ';' + $InstallDir
             }
@@ -322,7 +381,21 @@ try {
         Write-VstretchLine '  Installed to' DarkGray
         Write-VstretchLine "    $destination"
         Write-VstretchLine
-        Write-VstretchLine '  Open vstretch' Cyan
+        if (-not $firstInstall -and -not $alreadyInstalled) {
+            Write-VstretchLine '  If vstretch is running, it restarts by itself.'
+            Write-VstretchLine
+        }
+        $otherRunning = @(Find-OtherRunningVstretch -Destination $destination)
+        if ($otherRunning.Count -gt 0) {
+            Write-VstretchLine '  Another copy of vstretch is already running from:' Yellow
+            foreach ($runningPath in $otherRunning) {
+                Write-VstretchLine "    $runningPath" Yellow
+            }
+            Write-VstretchLine '  Quit it from the tray icon before opening the installed copy.' Yellow
+            Write-VstretchLine
+        }
+        $openTitle = if ($openNow) { '  Opening vstretch. To open it again' } else { '  Open vstretch' }
+        Write-VstretchLine $openTitle Cyan
         if (-not $NoPath) {
             Write-VstretchLine '    Run vstretch in this terminal.'
         }
@@ -335,7 +408,7 @@ try {
         } else {
             Write-VstretchLine '    Double-click the installed vstretch.exe.'
         }
-        Write-VstretchLine '    Click its system tray icon to switch display modes.' DarkGray
+        Write-VstretchLine '    While it runs, its icon is in the tray, beside the clock.' DarkGray
         Write-VstretchLine
     } finally {
         # A running old image may remain locked until its tray finishes restarting.
@@ -347,6 +420,13 @@ try {
         if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }
         if ($null -ne $lock) {
             $lock.Dispose()
+        }
+    }
+    if ($openNow) {
+        # The installation is complete, so a failed start is not a failed installation.
+        try { Open-Vstretch $destination } catch {
+            Write-VstretchLine '  vstretch could not be opened. Open it yourself as shown above.' Red
+            Write-VstretchLine
         }
     }
 } catch {

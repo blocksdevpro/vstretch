@@ -1,0 +1,40 @@
+/* Off is a small knob set back, on fills its end: size tells them apart before color does.
+   Knob and color are one movement, so a quick second press turns all of it around. */
+.track {
+  --knob: 16px;
+  --edge: 2px;
+  --way: 14px;
+  --rest: 0.75;
+  --flip: 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  display: block;
+  flex: none;
+  width: calc(var(--knob) + var(--way) + 2 * var(--edge));
+  height: calc(var(--knob) + 2 * var(--edge));
+  border-radius: 99px;
+  background-color: var(--off);
+  transition: background-color var(--flip);
+}
+.track[data-large="true"] { --knob: 20px; --edge: 3px; --way: 18px; --rest: 0.7; }
+.track i {
+  position: absolute;
+  top: var(--edge);
+  left: var(--edge);
+  width: var(--knob);
+  height: var(--knob);
+  border-radius: 50%;
+  background-color: var(--muted);
+  transform: translateX(0) scale(var(--rest));
+  transition: transform var(--flip), background-color var(--flip);
+}
+.track[data-on="true"] { background-color: var(--accent); }
+.track[data-on="true"] i { background-color: var(--on-accent); transform: translateX(var(--way)) scale(1); }
+/* Orange means stretched, and nothing else. */
+.track[data-on="true"][data-signal="true"] { background-color: var(--signal); }
+.track[data-on="true"][data-signal="true"] i { background-color: var(--on-signal); }
+@media (hover: hover) {
+  button:hover > .track:not([data-on="true"]) { background-color: color-mix(in srgb, var(--off) 88%, var(--text)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .track, .track i { transition: none; }
+}
