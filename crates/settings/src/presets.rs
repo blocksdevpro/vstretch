@@ -53,7 +53,7 @@ impl PresetList {
         let choice = |size| Choice {
             size,
             note: note(monitor, size),
-            added: snapshot.is_added(size) && snapshot.running.is_empty(),
+            added: snapshot.can_remove(size),
         };
 
         // A size typed by hand, those that vstretch added, and one from an older

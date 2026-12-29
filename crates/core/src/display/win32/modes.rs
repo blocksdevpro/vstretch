@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use windows::{
     Win32::Graphics::Gdi::{
         DEVMODEW, DM_DISPLAYFIXEDOUTPUT, DM_DISPLAYORIENTATION, EDS_RAWMODE, ENUM_CURRENT_SETTINGS,
@@ -83,31 +83,25 @@ pub fn desktop_snapshot() -> Result<DesktopSnapshot> {
 
 /// The mode Windows restores at sign-in, from the registry.
 pub fn saved_mode() -> Result<Mode> {
-    let mut devmode = empty_devmode();
-    // SAFETY: dmSize describes the writable output buffer.
-    anyhow::ensure!(
-        unsafe { EnumDisplaySettingsW(None, ENUM_REGISTRY_SETTINGS, &mut devmode) }.as_bool(),
-        "could not read the saved Windows display mode"
-    );
-    let mode = mode_from_devmode(&devmode);
-    if mode.width > 0 && mode.height > 0 && mode.refresh > 0 {
-        return Ok(mode);
-    }
-    if let Ok(name) = primary_display_name() {
-        let mut named = empty_devmode();
-        // SAFETY: name is nul-terminated and dmSize describes the writable buffer.
-        if unsafe {
-            EnumDisplaySettingsW(PCWSTR(name.as_ptr()), ENUM_REGISTRY_SETTINGS, &mut named)
-        }
-        .as_bool()
-        {
-            let named_mode = mode_from_devmode(&named);
-            if named_mode.width > 0 && named_mode.height > 0 && named_mode.refresh > 0 {
-                return Ok(named_mode);
-            }
-        }
-    }
-    Ok(mode)
+    let read = |display: PCWSTR| {
+        let mut devmode = empty_devmode();
+        // SAFETY: display is null or nul-terminated, and dmSize describes the
+        // writable output buffer.
+        unsafe { EnumDisplaySettingsW(display, ENUM_REGISTRY_SETTINGS, &mut devmode) }
+            .as_bool()
+            .then(|| mode_from_devmode(&devmode))
+    };
+    let is_set = |mode: &Mode| mode.width > 0 && mode.height > 0 && mode.refresh > 0;
+    let primary = read(PCWSTR::null());
+    primary
+        .filter(is_set)
+        // Windows sometimes knows it only by the display's name.
+        .or_else(|| {
+            let name = primary_display_name().ok()?;
+            read(PCWSTR(name.as_ptr())).filter(is_set)
+        })
+        .or(primary)
+        .context("could not read the saved Windows display mode")
 }
 
 pub(super) fn current_devmode() -> Result<DEVMODEW> {

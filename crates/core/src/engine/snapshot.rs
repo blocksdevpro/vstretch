@@ -118,15 +118,22 @@ impl Snapshot {
     pub fn can_add(&self, size: Size) -> bool {
         self.adds_sizes()
             && self.running.is_empty()
-            && !matches!(self.update, Update::Installing(_) | Update::Finishing(_))
+            && !self.is_installing()
             && !self.refused.contains(&size)
             && !self.modes.iter().any(|mode| mode.size() == size)
     }
 
-    /// Whether vstretch added this size, so that it can take it out again.
-    pub fn is_added(&self, size: Size) -> bool {
+    /// Whether vstretch added this size and can take it out again now. The same
+    /// goes for this as for adding.
+    pub fn can_remove(&self, size: Size) -> bool {
         self.config.added.iter().any(|added| added.size() == size)
             && self.modes.iter().any(|mode| mode.size() == size)
+            && self.running.is_empty()
+            && !self.is_installing()
+    }
+
+    fn is_installing(&self) -> bool {
+        matches!(self.update, Update::Installing(_) | Update::Finishing(_))
     }
 
     /// The line under the Stretch switch, also used by the tray's tooltip. While

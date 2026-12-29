@@ -152,6 +152,23 @@ fn no_size_is_tried_while_an_update_replaces_vstretch() {
 }
 
 #[test]
+fn no_size_is_removed_while_an_update_replaces_vstretch() {
+    let size = Size::new(1800, 1440);
+    let mut pc = Pc::new();
+    pc.say(Command::AddSize(size));
+    pc.say(Command::KeepSize(true));
+    pc.pass(NOW);
+    pc.engine.update_checked(Ok(Some(available_release())));
+    pc.check();
+    assert!(pc.latest.can_remove(size));
+    pc.say(INSTALL);
+    assert!(!pc.latest.can_remove(size));
+    pc.did_to_windows();
+    pc.say(Command::RemoveSize(size));
+    assert_eq!(pc.did_to_windows(), []);
+}
+
+#[test]
 fn a_restart_does_not_wait_for_the_screen_to_wake_up() {
     let mut pc = Pc::new();
     pc.flip();

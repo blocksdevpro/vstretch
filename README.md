@@ -67,7 +67,7 @@ Good to know:
 **My size isn't in the list.** Your monitor doesn't offer it. You can still add it to your graphics card's driver:
 
 - NVIDIA: open the list at the end of the **Presets** page and press **Add**, or type the size under **Custom…**. vstretch shows it for up to 15 seconds and asks if you want to keep it. Without an answer it goes back. Your monitor keeps getting its normal signal, and the graphics card does the stretching. **Remove** takes the size out again. vstretch never touches sizes you added in NVIDIA Control Panel yourself.
-- AMD and Intel: add it as a custom resolution in AMD Software or Intel Graphics Software, and it shows up in vstretch.
+- AMD and Intel: add it as a custom resolution in AMD Software or Intel Graphics Software, and it shows up in vstretch. Intel may refuse this for a laptop's built-in screen. Then use a size from the list.
 
 vstretch only adds a size when you press **Add**, and never while a supported game is open. Added sizes stay in the driver when you uninstall vstretch, so press **Remove** first if you don't want them.
 
@@ -77,6 +77,7 @@ vstretch only adds a size when you press **Add**, and never while a supported ga
 - AMD: in AMD Software, open **Gaming → Display**, turn on **GPU Scaling**, and set **Scaling Mode** to **Full Panel**.
 - Intel: in Intel Graphics Software, set the display's scaling to **Stretched**.
 - In the game, choose fullscreen and the same resolution as your preset.
+- In VALORANT, also set **Aspect Ratio Method** to **Fill**. **Letterbox** adds black bars.
 
 **The hotkey does nothing.** Another app may use the same keys. The **Hotkeys** page says so. Choose other keys there.
 
@@ -110,7 +111,7 @@ It also shares **anonymous usage data**, which shows what works on which hardwar
 | --- | --- |
 | Always, with everything below | A random ID made on your PC, the time, the vstretch and Windows versions, the country and language set in Windows, your graphics card's brand, and your native size and refresh rate |
 | vstretch is installed, updated, or running that day | The version before, whether each setting is on or off, your stretch size and rate, and whether the hotkey is the default one |
-| The screen stretches or goes native | The size and rate, what caused it, how long switching took, and how long it stayed stretched |
+| The screen stretches or goes native | The size and rate, what caused it, for which of the two games, how long switching took, and how long it stayed stretched |
 | VALORANT or Counter-Strike 2 opens or closes | Which of the two, for how long, and whether the screen was stretched |
 | You open the window or change a setting | Which setting, and its new value. A hotkey is only sent as "default" or "custom" |
 | Something goes wrong | Which message you saw, such as "Can't use 1440 × 1080", the version that couldn't be installed, or the place in the source code where vstretch crashed and how long it had been running |

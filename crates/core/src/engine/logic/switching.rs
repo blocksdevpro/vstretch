@@ -62,6 +62,9 @@ impl<S: System> Engine<S> {
             },
             None => {}
         }
+        // Native can become unknown during the delay. Then nothing changed, and
+        // nothing else would end this.
+        self.switching = None;
         self.follow_games();
     }
 

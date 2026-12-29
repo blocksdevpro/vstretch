@@ -43,7 +43,9 @@ impl Verdict {
             return Self::Addable(size, text.into());
         }
         if !monitor.offers(size) {
+            // Once the driver has refused a size, closing the game doesn't help.
             if snapshot.adds_sizes()
+                && !snapshot.refused.contains(&size)
                 && let Some(game) = snapshot.running.first()
             {
                 return Self::Not(format!(
@@ -127,12 +129,14 @@ mod tests {
             "Your monitor doesn’t offer this size. Close VALORANT to add it."
         );
         assert_eq!(say(&snapshot, 13, 768), "Type a width and a height.");
-        snapshot.running.clear();
         snapshot.refused = vec![Size::new(1300, 768)];
-        assert_eq!(
-            say(&snapshot, 1300, 768),
-            "Your monitor doesn’t offer this size. Add it in NVIDIA Control Panel first."
-        );
+        for running in [vec![&GAMES[0]], Vec::new()] {
+            snapshot.running = running;
+            assert_eq!(
+                say(&snapshot, 1300, 768),
+                "Your monitor doesn’t offer this size. Add it in NVIDIA Control Panel first."
+            );
+        }
         snapshot.vendor = GpuVendor::Other;
         assert_eq!(
             say(&snapshot, 1300, 768),

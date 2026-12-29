@@ -180,7 +180,7 @@ impl<S: System> Engine<S> {
         let Some(added) = added.cloned() else {
             return;
         };
-        if !self.games.running.is_empty() {
+        if !self.games.running.is_empty() || self.updates.is_installing() {
             return;
         }
         // The stretch to bring back could be the size that goes away.

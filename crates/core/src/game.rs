@@ -126,6 +126,11 @@ pub(crate) fn open_games() -> Option<Vec<(u32, &'static Game)>> {
     processes.complete.then_some(games)
 }
 
+/// The file name of a running program. Works for those that can't be opened too.
+pub(crate) fn process_name(id: u32) -> Option<String> {
+    processes()?.find_map(|(process, name)| (process == id).then_some(name))
+}
+
 /// Walks one snapshot of the running processes.
 struct Processes {
     snapshot: OwnedHandle,

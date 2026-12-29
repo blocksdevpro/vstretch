@@ -217,8 +217,12 @@ impl SettingsView {
     fn follow_trial(&mut self, cx: &mut Context<Self>) {
         let trial = self.snapshot(cx).trial;
         if trial.is_some() {
-            // Two dialogs would fight for focus and cover Keep / Go back.
+            // Two dialogs would fight for focus and cover Keep / Go back, and a
+            // hotkey that is being recorded would take their keys.
             self.dialog = None;
+            if self.recorder.is_listening() {
+                self.stop_recording(cx);
+            }
         }
         let asked = self.keep.as_ref().map(|dialog| dialog.read(cx).trial);
         if asked != trial {

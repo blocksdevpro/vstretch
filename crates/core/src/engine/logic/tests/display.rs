@@ -247,6 +247,27 @@ fn nothing_stretches_without_a_way_back() {
 }
 
 #[test]
+fn a_flip_that_loses_its_way_back_does_not_block_the_next_one() {
+    let mut pc = Pc::new();
+    pc.flip();
+    let delay = Duration::from_millis(150);
+    pc.say(Command::Flip {
+        delay,
+        by: Control::Window,
+    });
+    // For a moment Windows can't say what the monitor is.
+    pc.world().panel = None;
+    pc.say(Command::Refresh);
+    pc.pass(delay);
+    assert_eq!(pc.notice(), Some(Notice::CantGoNative));
+    assert_eq!(pc.latest.switching, None);
+    pc.world().panel = Some(NATIVE);
+    pc.say(Command::Refresh);
+    pc.flip();
+    assert_eq!(pc.screen(), Some(NATIVE));
+}
+
+#[test]
 fn a_change_from_outside_shows_at_once_and_is_never_undone() {
     let mut pc = Pc::new();
     pc.play(VALORANT);

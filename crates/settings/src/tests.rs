@@ -471,6 +471,18 @@ fn disabling_hotkey_while_recording_stops_recording(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_size_on_trial_gets_the_keys_a_recording_would_take(cx: &mut TestAppContext) {
+    let mut window = open(cx);
+    window.record();
+    let size = Size::new(1800, 1440);
+    let ends = window.cx.executor().now() + Duration::from_secs(15);
+    window.change(|now| now.trial = Some(Trial { size, ends }));
+    assert_eq!(window.sent(), ENDED);
+    window.cx.simulate_keystrokes("escape");
+    assert_eq!(window.sent(), [Command::KeepSize(false)]);
+}
+
+#[gpui::test]
 fn closing_window_right_after_add_size_sends_keep_false(cx: &mut TestAppContext) {
     let window = open(cx);
     let new = Size::new(1800, 1440);

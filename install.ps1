@@ -154,10 +154,13 @@ function Add-VstretchUserPath {
         $normalized = $Directory.TrimEnd('\')
         if (-not ($entries | Where-Object { $_.Trim().TrimEnd('\') -ieq $normalized })) {
             $envKey.SetValue('Path', (($entries + $Directory) -join ';'), $kind)
-            Initialize-VstretchShellInterop
-            $ignored = [UIntPtr]::Zero
-            $null = [Vstretch.InstallerShell]::SendMessageTimeoutW(
-                [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]$ignored)
+            # Saves signing out once. Not worth a failed installation.
+            try {
+                Initialize-VstretchShellInterop
+                $ignored = [UIntPtr]::Zero
+                $null = [Vstretch.InstallerShell]::SendMessageTimeoutW(
+                    [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]$ignored)
+            } catch {}
         }
     } finally { $envKey.Dispose() }
 }
@@ -237,8 +240,10 @@ function Sync-VstretchIntegration {
         } finally { $run.Dispose() }
     }
     # Ask Explorer to reload icons and updated links, without restarting Explorer.
-    Initialize-VstretchShellInterop
-    [Vstretch.InstallerShell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+    try {
+        Initialize-VstretchShellInterop
+        [Vstretch.InstallerShell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+    } catch {}
 }
 
 function Open-Vstretch {
@@ -393,6 +398,8 @@ try {
             }
             Write-VstretchLine '  Quit it from the tray icon before opening the installed copy.' Yellow
             Write-VstretchLine
+            # Opening this one would only show the window of the other.
+            $openNow = $false
         }
         $openTitle = if ($openNow) { '  Opening vstretch. To open it again' } else { '  Open vstretch' }
         Write-VstretchLine $openTitle Cyan

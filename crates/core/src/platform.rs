@@ -9,8 +9,9 @@ use anyhow::{Context, Result, bail};
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
-            HANDLE, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+            CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER,
+            FILETIME, GetLastError, HANDLE, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0,
+            WAIT_TIMEOUT,
         },
         System::Threading::{
             CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentProcess, GetProcessTimes,
@@ -24,6 +25,8 @@ use windows::{
     core::{Error as WinError, HRESULT, PCWSTR, w},
 };
 use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
+
+use crate::game;
 
 /// Which Windows this is.
 pub(crate) struct WindowsVersion {
@@ -220,6 +223,12 @@ pub fn process_is_alive(identity: ProcessIdentity) -> Result<bool> {
         Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
             return Ok(false);
         }
+        // Another vstretch that runs as administrator, or a Windows service that
+        // got the ID after a restart. Only the name tells them apart.
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) => {
+            let name = game::process_name(identity.pid);
+            return Ok(name.is_some_and(|name| name.to_lowercase().starts_with("vstretch")));
+        }
         Err(error) => return Err(error).context("check display session owner"),
     };
     // SAFETY: the process handle stays alive throughout this nonblocking query.
@@ -256,6 +265,14 @@ mod tests {
             created: current.created + 1,
             ..current
         })?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_windows_process_is_no_recovery_owner() -> Result<()> {
+        // The kernel's own process, which nobody may look into.
+        let system = ProcessIdentity { pid: 4, created: 1 };
+        assert!(!process_is_alive(system)?);
         Ok(())
     }
 

@@ -108,8 +108,8 @@ function Find-OtherRunningVstretch {
     $source = $source.Replace("'Software\Microsoft\Windows\CurrentVersion\Run', `$true", '$global:VstretchInstallerFixture.RegistryPath, $true')
     $source = $source.Replace("OpenSubKey('Environment', `$true)", 'OpenSubKey($global:VstretchInstallerFixture.EnvRegistryPath, $true)')
     $source = $source.Replace('[Vstretch.InstallerShell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)', '$global:VstretchInstallerFixture.IconRefreshes++')
-    $source = $source.Replace("[Vstretch.InstallerShell]::SendMessageTimeoutW(`n                [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]`$ignored)", '$global:VstretchInstallerFixture.EnvBroadcasts++')
-    $source = $source.Replace("[Vstretch.InstallerShell]::SendMessageTimeoutW(`r`n                [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]`$ignored)", '$global:VstretchInstallerFixture.EnvBroadcasts++')
+    $source = $source.Replace("[Vstretch.InstallerShell]::SendMessageTimeoutW(`n                    [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]`$ignored)", '$global:VstretchInstallerFixture.EnvBroadcasts++')
+    $source = $source.Replace("[Vstretch.InstallerShell]::SendMessageTimeoutW(`r`n                    [IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]`$ignored)", '$global:VstretchInstallerFixture.EnvBroadcasts++')
     # Build servers may run without a desktop, where the installer opens nothing.
     $source = $source.Replace('[Environment]::UserInteractive', '$true')
     # Run nothing unless every one of them matched, so an edited installer can
@@ -218,6 +218,8 @@ function Find-OtherRunningVstretch {
     $global:VstretchInstallerFixture.OtherRunning = @('C:\Downloads\vstretch.exe')
     $output = (& $installer -InstallDir $installDir -NoPath -NoShortcut 6>&1 | Out-String)
     Assert ($output.Contains('Another copy of vstretch is already running') -and $output.Contains('C:\Downloads\vstretch.exe')) 'Installer did not warn about another running vstretch copy.'
+    $output = (& $installer -InstallDir (Join-Path $fixture 'Second App') -NoPath -NoShortcut 6>&1 | Out-String)
+    Assert ($output.Contains('Another copy of vstretch is already running') -and -not $output.Contains('Opening vstretch')) 'Installer opened vstretch while another copy was running.'
     $global:VstretchInstallerFixture.OtherRunning = @()
     # Everything since the first installation was an update, a reinstall, a repair, or a failure.
     Assert ($global:VstretchInstallerFixture.Opened.Count -eq 1) 'vstretch was opened after something other than a first installation.'

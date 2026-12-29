@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, v2.0.0]
     tags: ["v*"]
   pull_request:
     branches: [main, develop, v2.0.0]
@@ -53,6 +53,18 @@ jobs:
           $file = (Get-Item target/release/vstretch.exe).VersionInfo
           if ($file.ProductName -ne 'vstretch' -or $file.ProductVersion -ne $version) {
             throw "Expected vstretch $version, got '$($file.ProductName) $($file.ProductVersion)'."
+          }
+          # An app older than its own release would install that release again and again.
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag $env:GITHUB_REF_NAME doesn't match version $version in Cargo.toml."
+          }
+      - name: Usage data key
+        if: github.ref_type == 'tag'
+        env:
+          VSTRETCH_POSTHOG_KEY: ${{ secrets.VSTRETCH_POSTHOG_KEY }}
+        run: |
+          if (-not $env:VSTRETCH_POSTHOG_KEY) {
+            Write-Output '::warning::This build has no PostHog key, so it shares no usage data. Publish the one built on your own PC.'
           }
       - uses: actions/upload-artifact@v4
         with:

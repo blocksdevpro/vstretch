@@ -52,7 +52,7 @@ fn a_kept_size_becomes_the_preset() {
     assert_eq!(pc.latest.config, config);
     assert_eq!(pc.screen(), Some(NATIVE));
     assert_eq!(pc.latest.trial, None);
-    assert!(pc.latest.is_added(NEW.size()));
+    assert!(pc.latest.can_remove(NEW.size()));
     assert!(!pc.latest.can_add(NEW.size()), "it is there now");
     // From here on it is like any other.
     pc.flip();

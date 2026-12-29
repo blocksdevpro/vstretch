@@ -34,7 +34,8 @@ enum Change {
 impl Change {
     fn matches(&self, current: Mode) -> bool {
         match *self {
-            Self::Prepared { before, requested } => current == before || current == requested,
+            // The driver may have picked another rate, which nobody could note down.
+            Self::Prepared { before, requested } => current == before || current.size_eq(requested),
             Self::Applied { mode } => current == mode,
         }
     }
@@ -303,10 +304,13 @@ impl Session {
             .map(|record| record.desktop);
         let scaling = captured.as_ref().and_then(|d| d.scaling);
         let ccd_scaling = captured.as_ref().and_then(|d| d.ccd_scaling);
-        let saved = backend.saved_mode()?;
         // The old implementation persisted stretch. An explicit Native choice is
         // the user's restore target; don't guess that target during ordinary startup.
-        let repair_default = saved.matches_profile(stretch) && !mode.matches_profile(stretch);
+        // A display without a saved mode has nothing to repair, and still goes native.
+        let repair_default = backend
+            .saved_mode()
+            .is_ok_and(|saved| saved.matches_profile(stretch))
+            && !mode.matches_profile(stretch);
         // Persisting a repaired legacy default is intentional even if already active.
         if repair_default || !current.matches_settings(mode, scaling, ccd_scaling) {
             backend.apply(mode, scaling, ccd_scaling, repair_default)?;
@@ -388,7 +392,8 @@ mod tests {
 
     struct FakeDisplay {
         current: DesktopSnapshot,
-        saved: Mode,
+        /// `None` when Windows can't read it.
+        saved: Option<Mode>,
         fail: bool,
         calls: usize,
         journal_before_apply: Option<PathBuf>,
@@ -407,7 +412,7 @@ mod tests {
                     scaling: Some(2),
                     ccd_scaling: None,
                 },
-                saved: DESKTOP,
+                saved: Some(DESKTOP),
                 fail: false,
                 calls: 0,
                 journal_before_apply: None,
@@ -422,7 +427,7 @@ mod tests {
             Ok(self.current.clone())
         }
         fn saved_mode(&self) -> Result<Mode> {
-            Ok(self.saved)
+            self.saved.context("no saved mode")
         }
         fn apply(
             &mut self,
@@ -459,7 +464,7 @@ mod tests {
                 }
             }
             if save_default {
-                self.saved = mode;
+                self.saved = Some(mode);
             }
             Ok(())
         }
@@ -476,7 +481,7 @@ mod tests {
         let (directory, session, mut display) = fixture()?;
         display.journal_before_apply = Some(session.journal.0.clone());
         session.change(&mut display, STRETCH, Some(1))?;
-        assert_eq!(display.saved, DESKTOP);
+        assert_eq!(display.saved, Some(DESKTOP));
         // New manager, same on-disk state: no clean finish occurred before the crash.
         let next = Session::new(
             &directory.path().join("config.toml"),
@@ -490,6 +495,40 @@ mod tests {
         let calls = display.calls;
         assert_eq!(next.recover(&mut display, |_| Ok(false))?, None);
         assert_eq!(display.calls, calls);
+        Ok(())
+    }
+
+    #[test]
+    fn a_crash_before_the_applied_rate_was_noted_is_recovered() -> Result<()> {
+        let (_directory, session, mut display) = fixture()?;
+        session.journal.save(&Record {
+            version: 1,
+            owner: OWNER,
+            desktop: display.current.clone(),
+            change: Change::Prepared {
+                before: DESKTOP,
+                requested: STRETCH,
+            },
+        })?;
+        display.current.mode = Mode {
+            refresh: STRETCH.refresh - 1,
+            ..STRETCH
+        };
+        assert_eq!(session.recover(&mut display, |_| Ok(false))?, Some(DESKTOP));
+        Ok(())
+    }
+
+    #[test]
+    fn goes_native_without_a_saved_mode() -> Result<()> {
+        let (_directory, session, mut display) = fixture()?;
+        session.change(&mut display, STRETCH, Some(1))?;
+        display.saved = None;
+        let stretch = Profile::new(STRETCH.width, STRETCH.height);
+        assert_eq!(
+            session.restore_native(&mut display, DESKTOP, &stretch)?,
+            DESKTOP
+        );
+        assert_eq!(display.current.scaling, Some(2));
         Ok(())
     }
 
@@ -674,7 +713,7 @@ mod tests {
             Some(DESKTOP)
         );
         assert_eq!(display.current.scaling, Some(2));
-        assert_eq!(display.saved, DESKTOP);
+        assert_eq!(display.saved, Some(DESKTOP));
         assert!(session.journal.load()?.is_none());
         Ok(())
     }
@@ -770,7 +809,7 @@ mod tests {
         session.finish()?;
         assert_eq!(session.recover(&mut display, |_| Ok(false))?, None);
         assert_eq!(display.current.mode, STRETCH);
-        assert_eq!(display.saved, DESKTOP);
+        assert_eq!(display.saved, Some(DESKTOP));
         Ok(())
     }
 
@@ -781,7 +820,7 @@ mod tests {
         session.change(&mut display, DESKTOP, None)?;
         assert_eq!(display.current.mode, DESKTOP);
         assert_eq!(display.current.scaling, Some(2));
-        assert_eq!(display.saved, DESKTOP);
+        assert_eq!(display.saved, Some(DESKTOP));
         assert!(session.journal.load()?.is_none());
         Ok(())
     }
@@ -858,10 +897,10 @@ mod tests {
     #[test]
     fn native_repairs_saved_stretch_even_when_desktop_is_already_active() -> Result<()> {
         let (_directory, session, mut display) = fixture()?;
-        display.saved = STRETCH;
+        display.saved = Some(STRETCH);
         session.restore_native(&mut display, DESKTOP, &Profile::new(1440, 1080))?;
         assert_eq!(display.calls, 1);
-        assert_eq!(display.saved, DESKTOP);
+        assert_eq!(display.saved, Some(DESKTOP));
         Ok(())
     }
 
@@ -889,12 +928,12 @@ mod tests {
             },
         ] {
             let (_directory, session, mut display) = fixture()?;
-            display.saved = saved;
+            display.saved = Some(saved);
             session.change(&mut display, STRETCH, Some(1))?;
             session.restore_native(&mut display, DESKTOP, &Profile::new(1440, 1080))?;
             assert_eq!(
                 display.saved,
-                if saved == STRETCH { DESKTOP } else { saved }
+                Some(if saved == STRETCH { DESKTOP } else { saved })
             );
             assert!(session.journal.load()?.is_none());
         }
